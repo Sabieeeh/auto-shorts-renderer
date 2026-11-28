@@ -1,18 +1,3 @@
-"""
-telegram_helper.py — Kirim pesan & kartu approval ke Telegram.
-═══════════════════════════════════════════════════════════════════════════
-FUNGSI PUBLIK:
-  - send_message(chat_id, text, reply_markup, parse_mode)
-  - send_message_long(chat_id, text, reply_markup, parse_mode)
-  - send_approval_card(chat_id, state)
-
-KONTRAK CALLBACK (WAJIB SINKRON DENGAN cloudflare_worker.js):
-  approve:{folder}   → triggerWorkflow mode=render
-  replan:{folder}    → triggerWorkflow mode=plan
-  cancel:{folder}    → hanya kirim pesan batal
-═══════════════════════════════════════════════════════════════════════════
-"""
-
 import os
 import json
 import html
@@ -22,12 +7,9 @@ from typing import Any, Dict, List, Optional
 
 
 def _api_call(token: str, method: str, payload: dict) -> dict:
-    """Panggil Telegram Bot API. Return dict; tidak pernah raise."""
     url = f"https://api.telegram.org/bot{token}/{method}"
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url, data=data, headers={"Content-Type": "application/json"}
-    )
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             return json.loads(resp.read().decode("utf-8"))
@@ -41,7 +23,6 @@ def _api_call(token: str, method: str, payload: dict) -> dict:
 
 
 def _resolve_token(prefer_long: bool = False) -> str:
-    """Resolve token Telegram (Bot A default, Bot B jika prefer_long)."""
     if prefer_long:
         long_token = os.environ.get("TELEGRAM_TOKEN_LONG", "").strip()
         if long_token:
@@ -49,14 +30,7 @@ def _resolve_token(prefer_long: bool = False) -> str:
     return os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 
 
-def _send_impl(
-    chat_id: str,
-    text: str,
-    reply_markup: Optional[dict],
-    parse_mode: str,
-    token: str,
-) -> None:
-    """Internal — kirim pesan dengan chunking otomatis."""
+def _send_impl(chat_id: str, text: str, reply_markup: Optional[dict], parse_mode: str, token: str) -> None:
     if not token or not chat_id:
         print("[Telegram] Token atau Chat ID kosong, pesan dilewati.")
         return
@@ -78,66 +52,41 @@ def _send_impl(
 
     for idx, part in enumerate(chunks):
         payload: Dict[str, Any] = {
-            "chat_id": str(chat_id),
-            "text": part,
-            "parse_mode": parse_mode,
-            "disable_web_page_preview": True,
+            "chat_id": str(chat_id), "text": part, "parse_mode": parse_mode, "disable_web_page_preview": True,
         }
         if reply_markup and idx == len(chunks) - 1:
             payload["reply_markup"] = reply_markup
         _api_call(token, "sendMessage", payload)
 
 
-def send_message(
-    chat_id: str,
-    text: str,
-    reply_markup: Optional[dict] = None,
-    parse_mode: str = "HTML",
-) -> None:
-    """Kirim pesan via Bot A (TELEGRAM_BOT_TOKEN)."""
+def send_message(chat_id: str, text: str, reply_markup: Optional[dict] = None, parse_mode: str = "HTML") -> None:
     token = _resolve_token(prefer_long=False)
     _send_impl(chat_id, text, reply_markup, parse_mode, token)
 
 
-def send_message_long(
-    chat_id: str,
-    text: str,
-    reply_markup: Optional[dict] = None,
-    parse_mode: str = "HTML",
-) -> None:
-    """Kirim pesan via Bot B (TELEGRAM_TOKEN_LONG) — fallback ke Bot A."""
+def send_message_long(chat_id: str, text: str, reply_markup: Optional[dict] = None, parse_mode: str = "HTML") -> None:
     token = _resolve_token(prefer_long=True)
     _send_impl(chat_id, text, reply_markup, parse_mode, token)
 
 
 def _ringkas_ov(o: dict) -> str:
-    """Ringkas 1 objek overlay menjadi teks pendek untuk kartu preview."""
     t = o.get("type")
-    if t == "roto_typo":
-        return " / ".join(o.get("lines", [])) + " (di belakang subjek)"
-    if t == "stat_counter":
-        return f"{o.get('prefix', '')}{o.get('value', '')}{o.get('suffix', '')} — {o.get('label', '')}"
-    if t == "draw_on":
-        return f"[{o.get('shape', 'circle')}] {o.get('label', '')}"
+    if t == "roto_typo": return " / ".join(o.get("lines", [])) + " (di belakang subjek)"
+    if t == "stat_counter": return f"{o.get('prefix', '')}{o.get('value', '')}{o.get('suffix', '')} — {o.get('label', '')}"
+    if t == "draw_on": return f"[{o.get('shape', 'circle')}] {o.get('label', '')}"
     if t == "kinetic_typo":
         k = o.get("kicker", "")
         ls = " / ".join(o.get("lines", []))
         return f"{k + ': ' if k else ''}{ls}"
-    if t == "marker_quote":
-        return f"{o.get('badge', '')} | {o.get('text', '')}"
+    if t == "marker_quote": return f"{o.get('badge', '')} | {o.get('text', '')}"
     if t == "floating_card":
-        badge = o.get("badge", "")
-        value = o.get("value", "")
-        sub = o.get("label", "")
-        parts = [p for p in (badge, value, sub) if p]
+        parts = [p for p in (o.get("badge", ""), o.get("value", ""), o.get("label", "")) if p]
         return " | ".join(parts)
-    if t == "camera_beat":
-        return o.get("label", "")
+    if t == "camera_beat": return o.get("label", "")
     return str(o)[:60]
 
 
 def send_approval_card(chat_id: str, state: dict) -> None:
-    """Kirim ringkasan rencana + tombol inline approval."""
     folder = html.escape(state.get("folder_name", "-"))
     theme = html.escape(state.get("theme", "bumi"))
     topic = html.escape(state.get("topic", "-"))
@@ -147,13 +96,22 @@ def send_approval_card(chat_id: str, state: dict) -> None:
     dur = float(state.get("vo_dur", 0.0) or 0.0)
 
     plan_mode = state.get("plan_mode", "SHORT")
-    if plan_mode not in ("SHORT", "LONG"):
-        plan_mode = "SHORT"
+    if plan_mode not in ("SHORT", "LONG"): plan_mode = "SHORT"
+    
+    # ── PERUBAHAN LABEL SUMBER PLAN ──
     plan_source = state.get("plan_source", "auto")
-    if plan_source not in ("markup", "auto"):
-        plan_source = "auto"
-    markup_tags = state.get("markup_tags_found", []) or []
+    if plan_source == "markup":
+        source_label = "Markup (tag manual)"
+        source_emoji = "🏷️"
+    elif plan_source == "claude":
+        source_label = "Claude API"
+        source_emoji = "🧠"
+    else:
+        source_label = "Auto (offline mesin)"
+        source_emoji = "🤖"
+    # ─────────────────────────────────
 
+    markup_tags = state.get("markup_tags_found", []) or []
     overlays = state.get("overlays", [])
     hints = state.get("clip_hints", {})
     usable = state.get("usable_names", [])
@@ -165,8 +123,6 @@ def send_approval_card(chat_id: str, state: dict) -> None:
         f_lines = [f"• {html.escape(str(x))}" for x in fakta[:4]]
         fakta_block = "\n<b>📌 Fakta Konkret:</b>\n" + "\n".join(f_lines) + "\n"
 
-    source_label = "Markup (tag manual)" if plan_source == "markup" else "Auto (offline mesin)"
-    source_emoji = "🏷️" if plan_source == "markup" else "🤖"
     tags_line = ""
     if markup_tags:
         tags_line = f"\n   <i>Tag ditemukan:</i> <code>{html.escape(', '.join(markup_tags))}</code>"
@@ -180,9 +136,7 @@ def send_approval_card(chat_id: str, state: dict) -> None:
             pair_lines.append(f"<code>[{no:02d}]</code> <i>\"{kal}\"</i>\n     ↳ 🎬 <code>{klip}</code>")
     else:
         for i, (fr, fn) in enumerate(list(hints.items())[:12], 1):
-            pair_lines.append(
-                f"<code>[{i:02d}]</code> <i>\"{html.escape(fr)}\"</i> → 🎬 <code>{html.escape(fn)}</code>"
-            )
+            pair_lines.append(f"<code>[{i:02d}]</code> <i>\"{html.escape(fr)}\"</i> → 🎬 <code>{html.escape(fn)}</code>")
     if len(scene_pairs) > 12:
         pair_lines.append(f"<i>… dan {len(scene_pairs) - 12} adegan lainnya</i>")
 
@@ -193,10 +147,7 @@ def send_approval_card(chat_id: str, state: dict) -> None:
         alasan = html.escape(o.get("alasan", ""))
         from_tag = " 🏷️" if o.get("_from_tag") else ""
         extra = f" <i>({alasan})</i>" if alasan else ""
-        ov_lines.append(
-            f"<code>[{i:02d}]</code> <b>{o.get('type')}</b>{from_tag} @ "
-            f"<i>\"{trig}\"</i> → {desc}{extra}"
-        )
+        ov_lines.append(f"<code>[{i:02d}]</code> <b>{o.get('type')}</b>{from_tag} @ <i>\"{trig}\"</i> → {desc}{extra}")
     if len(overlays) > 15:
         ov_lines.append(f"<i>… dan {len(overlays) - 15} overlay lainnya</i>")
 
@@ -214,8 +165,7 @@ def send_approval_card(chat_id: str, state: dict) -> None:
         + ("\n".join(pair_lines) if pair_lines else "• (belum ada pasangan kalimat)")
         + f"\n\n✨ <b>Overlay Momen Penting ({len(overlays)} titik):</b>\n"
         + ("\n".join(ov_lines) if ov_lines else "• (tanpa overlay)")
-        + f"\n\n📦 <b>Stok Klip ({len(usable)}):</b> "
-        f"<code>{html.escape(', '.join(usable[:8]))}{'…' if len(usable) > 8 else ''}</code>\n\n"
+        + f"\n\n📦 <b>Stok Klip ({len(usable)}):</b> <code>{html.escape(', '.join(usable[:8]))}{'…' if len(usable) > 8 else ''}</code>\n\n"
         f"✏️ <b>Koreksi cepat (kirim ke chat):</b>\n"
         f"• <code>/tema {folder} | api</code> — ganti tema\n"
         f"• <code>/hook {folder} | BARIS 1 | BARIS 2</code> — ganti hook\n"
@@ -227,24 +177,14 @@ def send_approval_card(chat_id: str, state: dict) -> None:
 
     kb = {
         "inline_keyboard": [
+            [{"text": f"✅ Setuju & Render {state.get('folder_name', '')}", "callback_data": f"approve:{state.get('folder_name', '')}"}],
             [
-                {"text": f"✅ Setuju & Render {state.get('folder_name', '')}",
-                 "callback_data": f"approve:{state.get('folder_name', '')}"},
-            ],
-            [
-                {"text": "🔄 Susun Ulang",
-                 "callback_data": f"replan:{state.get('folder_name', '')}"},
-                {"text": "❌ Batal",
-                 "callback_data": f"cancel:{state.get('folder_name', '')}"},
-            ],
+                {"text": "🔄 Susun Ulang", "callback_data": f"replan:{state.get('folder_name', '')}"},
+                {"text": "❌ Batal", "callback_data": f"cancel:{state.get('folder_name', '')}"}
+            ]
         ]
     }
 
     send_message(chat_id, msg, reply_markup=kb)
 
-
-__all__ = [
-    "send_message",
-    "send_message_long",
-    "send_approval_card",
-]
+__all__ = ["send_message", "send_message_long", "send_approval_card"]

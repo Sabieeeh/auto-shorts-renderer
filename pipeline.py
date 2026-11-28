@@ -4,8 +4,9 @@ pipeline.py — Orchestrator render pipeline auto-shorts-renderer v2.3.
 ═══════════════════════════════════════════════════════════════════════════
 PERUBAHAN v2.3:
   - PROMPT API CLAUDE DIPERBARUI TOTAL (Tahap 3)
-  - Claude sekarang dipaksa memahami skema JSON yang ketat
-  - Hook dan Overlay akan jauh lebih sinematik
+  - Claude dipaksa memahami skema JSON yang ketat & memilih hook sinematik
+  - plan_source ditandai "claude" jika sukses via API
+  - Fix durasi overlay (drop blip < 1.2 dtk)
 ═══════════════════════════════════════════════════════════════════════════
 """
 
@@ -592,6 +593,7 @@ OUTPUT HARUS BERUPA JSON VALID DENGAN STRUKTUR SEPERTI INI:
             print("[Planner] Mode API Claude (Super Prompt)...")
             raw_plan = _call_claude_api(client, prompt, model)
             base_plan = _sanitize_plan(raw_plan)
+            base_plan["plan_source"] = "claude"
         except Exception as e:
             print(f"[Planner] API gagal, fallback offline: {str(e)[:200]}")
             base_plan = smart_parser.extract_highlights_offline(text)
