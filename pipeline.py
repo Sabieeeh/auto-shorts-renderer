@@ -1,14 +1,11 @@
 """
-pipeline.py — Orchestrator render pipeline auto-shorts-renderer v2.1.
+pipeline.py — Orchestrator render pipeline auto-shorts-renderer v2.3.
 
 ═══════════════════════════════════════════════════════════════════════════
-PERUBAHAN v2.1 (Batch A fix):
-  - lock_overlays: durasi hook naik (2.8 SHORT / 3.2 LONG), CTA naik
-    (3.0) + posisi lebih tinggi (at = dur - 3.2) + flag _is_cta
-  - lock_overlays: overlay non-fixed dengan durasi < 1.2 dtk DROP (bukan blip)
-  - lock_overlays: overlay fixed (hook/CTA/tag) paksa min 1.5 dtk
-  - render_final_video: set _rotoDisabled jika extract_roto_layer gagal
-    → RotoTypo fallback ke KineticTypo (tidak ada layar hitam)
+PERUBAHAN v2.3:
+  - PROMPT API CLAUDE DIPERBARUI TOTAL (Tahap 3)
+  - Claude sekarang dipaksa memahami skema JSON yang ketat
+  - Hook dan Overlay akan jauh lebih sinematik
 ═══════════════════════════════════════════════════════════════════════════
 """
 
@@ -38,7 +35,6 @@ from audio_utils import (
     measure,
     align_whisper,
 )
-
 
 # ── Re-export (kompatibilitas impor lama) ─────────────────────────────────
 IS_LONG = cfg.IS_LONG
@@ -324,13 +320,8 @@ def _normalize_overlay_type(o: dict) -> dict:
     return o
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# 7. LOCK OVERLAYS — v2.1 (patch Batch A)
-# ═══════════════════════════════════════════════════════════════════════════
-
 def lock_overlays(words: List[dict], overlays: List[dict],
                   hook_lines: List[str], cta_text: str, dur: float) -> List[dict]:
-    """Kunci t0/t1 tiap overlay; buang bentrok; tag overlays _fixed selalu menang."""
     default_dur = {
         "roto_typo": 3.0 if IS_LONG else 2.5,
         "stat_counter": 3.0 if IS_LONG else 2.5,
@@ -344,13 +335,11 @@ def lock_overlays(words: List[dict], overlays: List[dict],
 
     extra: List[dict] = []
     if hook_lines:
-        # FIX v2.1: durasi hook dinaikkan (2.0→2.8 SHORT, 2.4→3.2 LONG)
         extra.append({
             "type": "kinetic_typo", "at": 0.15, "lines": hook_lines,
             "dur": 3.2 if IS_LONG else 2.8, "sfx": "hit", "_fixed": True,
         })
     if cta_text:
-        # FIX v2.1: CTA naik posisinya (at=dur-3.2), durasi 3.0, flag _is_cta
         extra.append({
             "type": "kinetic_typo", "at": max(0.0, dur - 3.2),
             "lines": [cta_text], "dur": 3.0, "sfx": "hit",
@@ -399,7 +388,6 @@ def lock_overlays(words: List[dict], overlays: List[dict],
     ovs = kept
     ovs.sort(key=lambda o: o["t0"])
 
-    # FIX v2.1: durasi minimum + drop overlay non-fixed yang terlalu pendek
     final_ovs: List[dict] = []
     for k, o in enumerate(ovs):
         o.pop("_fixed", None)
@@ -410,13 +398,10 @@ def lock_overlays(words: List[dict], overlays: List[dict],
         is_fixed = bool(o.get("_is_cta")) or bool(o.get("_from_tag"))
 
         if available < 1.2 and not is_fixed:
-            # FIX: drop overlay non-fixed yang bakal jadi blip (< 1.2 dtk)
-            print(f"[overlay] DROP (durasi terlalu pendek {available:.2f}s): "
-                  f"{o['type']} @ {o['t0']:.1f}s")
+            print(f"[overlay] DROP (durasi terlalu pendek {available:.2f}s): {o['type']} @ {o['t0']:.1f}s")
             continue
 
         if is_fixed and available < 1.5:
-            # Fixed (hook/CTA/tag) dipaksa minimal 1.5 dtk (boleh overlap dikit)
             available = 1.5
 
         actual = min(desired, available)
@@ -431,7 +416,7 @@ def lock_overlays(words: List[dict], overlays: List[dict],
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# 8. AUTO DIRECTOR
+# 8. AUTO DIRECTOR (API CLAUDE SUPER PROMPT)
 # ═══════════════════════════════════════════════════════════════════════════
 
 def _extract_claude_text(resp) -> str:
@@ -489,47 +474,29 @@ def _sanitize_plan(p: dict) -> dict:
                 "skor_penting": skor, "overlay": valid_ov,
             })
 
-    if not ovs:
-        for o in p.get("overlays") or []:
-            if isinstance(o, dict) and o.get("type") in ALLOWED_OVERLAY_TYPES:
-                if o.get("trigger") or o.get("at") is not None:
-                    ovs.append(o)
-
     if not ovs and scenes:
         mid_idx = min(len(scenes) - 1, max(0, len(scenes) // 3))
         sc_fb = scenes[mid_idx]
         sc_fb["skor_penting"] = 5
-        trig_fb = " ".join(
-            re.sub(r"[^a-zA-Z0-9\s]", "", sc_fb["narasi"].lower()).split()[:4]
-        )
+        trig_fb = " ".join(re.sub(r"[^a-zA-Z0-9\s]", "", sc_fb["narasi"].lower()).split()[:4])
         ov_fb = {
             "type": "kinetic_typo", "trigger": trig_fb or "fakta utama",
-            "kicker": "SOROTAN",
-            "lines": [" ".join(sc_fb["narasi"].split()[:3]).upper() or "FAKTA UTAMA"],
+            "kicker": "SOROTAN", "lines": [" ".join(sc_fb["narasi"].split()[:3]).upper() or "FAKTA UTAMA"],
             "alasan": "Sorotan utama otomatis",
         }
         sc_fb["overlay"] = ov_fb
         ovs.append(ov_fb)
 
-    if not ovs:
-        raise ValueError("Tidak ada overlay valid pada kalimat penting")
-
-    raw_kws = [
-        str(x).strip().upper() for x in (p.get("keywords") or []) if str(x).strip()
-    ]
+    raw_kws = [str(x).strip().upper() for x in (p.get("keywords") or []) if str(x).strip()]
     merged_kws = list(dict.fromkeys(kw_pool + raw_kws))[:10]
 
     cta_q = str(p.get("cta_pertanyaan") or "").strip()
-    if not cta_q and scenes and "?" in scenes[-1]["narasi"]:
-        cta_q = scenes[-1]["narasi"]
 
     return {
         "theme": cfg.safe_theme(p.get("theme", "")),
         "topic": str(p.get("topic") or "video"),
-        "hook_lines": [_clean_hook_line(x) for x in (p.get("hook_lines") or [])
-                       if _clean_hook_line(x)][:3],
-        "fakta_konkret": [str(x).strip() for x in (p.get("fakta_konkret") or [])
-                          if str(x).strip()][:5],
+        "hook_lines": [_clean_hook_line(x) for x in (p.get("hook_lines") or []) if _clean_hook_line(x)][:3],
+        "fakta_konkret": [str(x).strip() for x in (p.get("fakta_konkret") or []) if str(x).strip()][:5],
         "cta_pertanyaan": cta_q,
         "keywords": merged_kws,
         "scenes": scenes,
@@ -564,22 +531,72 @@ def run_auto_director(
         note_combined = style_note
         if project_note.strip():
             note_combined += f"\nCATATAN KHUSUS PROYEK INI: {project_note.strip()}"
-        prompt = (
-            f"Kamu adalah editor dokumenter & sutradara visual.\n"
-            f"Susun scene PER KALIMAT dari transkrip berikut.\n\n"
-            f"TRANSKRIP:\n{text}\n\n"
-            f"CATATAN GAYA & PROYEK:\n{note_combined}\n\n"
-            f"Batasan overlay total maksimal: {max_ov}.\n"
-        )
+        
+        # ── PROMPT SUPER DETAIL UNTUK CLAUDE ──
+        prompt = f"""Kamu adalah editor dokumenter & sutradara visual profesional.
+Tugasmu adalah memecah transkrip narasi menjadi daftar scene per kalimat, DAN membuat overlay visual yang tajam.
+
+TRANSKRIP:
+{text}
+
+CATATAN GAYA & PROYEK:
+{note_combined}
+
+ATURAN PERENCANAAN WAJIB:
+1. "scenes": Pecah per kalimat/frasa utama. Setiap scene WAJIB punya:
+   - "narasi": teks persis kalimat tersebut.
+   - "visual_literal": apa yang harus tampak nyata di layar untuk membuktikan kalimat itu.
+   - "keyword_cari": 2-4 kata benda/aksi konkret untuk pencarian klip.
+   - "skor_penting": angka 1-5 (5 = klimaks/angka/nama tokoh penting; 1 = transisi).
+   - "overlay": null untuk skor 1-3. HANYA isi objek overlay pada skor 4-5 dengan JARAK minimal 6 detik antar overlay (total maks {max_ov}).
+2. "hook_lines": Array 2 string (maks 2-3 kata per string). Pilih frasa paling sensasional/mengejutkan dari awal transkrip. DILARANG pakai tanggal/bulan/hari.
+3. "topic": 2-4 kata topik utama.
+4. "cta_pertanyaan": Ambil pertanyaan dari akhir transkrip.
+5. "keywords": Array 5-8 string kata kunci visual.
+6. "fakta_konkret": Array 3-5 fakta dari transkrip yang mengandung data/angka/nama spesifik.
+
+PILIHAN TIPE OVERLAY:
+- "roto_typo": Teks raksasa di belakang subjek. Field: "lines": ["TEKS ATAS", "TEKS BAWAH"].
+- "kinetic_typo": Teks dinamis. Field: "kicker": "KATA KUNCI", "lines": ["BARIS 1", "BARIS 2"].
+- "marker_quote": Kutipan bergaris. Field: "badge": "FAKTA", "text": "Isi kutipan maks 50 karakter".
+- "stat_counter": Angka berjalan. Field: "value": 100, "label": "KORBAN", "prefix": "", "suffix": "%".
+- "floating_card": Kartu mengambang. Field: "badge": "DATA", "value": "ANGKA", "label": "SUB".
+- "camera_beat": Fokus kamera. Field: "label": "FOKUS".
+
+OUTPUT HARUS BERUPA JSON VALID DENGAN STRUKTUR SEPERTI INI:
+{{
+  "theme": "bumi",
+  "topic": "...",
+  "hook_lines": ["...", "..."],
+  "cta_pertanyaan": "...",
+  "fakta_konkret": ["...", "..."],
+  "keywords": ["...", "..."],
+  "scenes": [
+    {{
+      "narasi": "...",
+      "visual_literal": "...",
+      "keyword_cari": "...",
+      "skor_penting": 5,
+      "overlay": {{
+        "type": "kinetic_typo",
+        "trigger": "kata pemicu dari narasi",
+        "kicker": "...",
+        "lines": ["...", "..."],
+        "alasan": "..."
+      }}
+    }}
+  ]
+}}
+"""
         try:
-            print("[Planner] Mode API (USE_API=1)...")
+            print("[Planner] Mode API Claude (Super Prompt)...")
             raw_plan = _call_claude_api(client, prompt, model)
             base_plan = _sanitize_plan(raw_plan)
         except Exception as e:
             print(f"[Planner] API gagal, fallback offline: {str(e)[:200]}")
             base_plan = smart_parser.extract_highlights_offline(text)
     else:
-        print("[Planner] Mode OFFLINE (smart_parser.extract_highlights_offline).")
+        print("[Planner] Mode OFFLINE (smart_parser).")
         base_plan = smart_parser.extract_highlights_offline(text)
 
     merged = smart_parser.merge_with_tags(base_plan, parsed_tags)
@@ -652,9 +669,7 @@ def _local_broll_matcher(kals: List[dict], klips: List[dict]) -> Dict[str, Any]:
     if not klips:
         return {"pilihan": []}
 
-    seq_count = sum(
-        1 for c in klips if re.match(r"^\d{2,3}_", c.get("nama_file", ""))
-    )
+    seq_count = sum(1 for c in klips if re.match(r"^\d{2,3}_", c.get("nama_file", "")))
     pilihan: List[dict] = []
 
     if seq_count >= max(3, int(len(klips) * 0.7)):
@@ -663,54 +678,28 @@ def _local_broll_matcher(kals: List[dict], klips: List[dict]) -> Dict[str, Any]:
         for idx, k in enumerate(kals):
             c_idx = idx % n_c
             c = klips_sorted[c_idx]
-            trig = " ".join(
-                re.sub(r"[^a-zA-Z0-9\s]", "", k.get("kalimat", "").lower()).split()[:4]
-            )
+            trig = " ".join(re.sub(r"[^a-zA-Z0-9\s]", "", k.get("kalimat", "").lower()).split()[:4])
             pilihan.append({
-                "no": k.get("no", idx + 1),
-                "kalimat": k.get("kalimat", ""),
-                "frasa_trigger": trig,
-                "id_klip": c["id"],
-                "alasan": f"Round-robin #{c_idx + 1:02d}",
+                "no": k.get("no", idx + 1), "kalimat": k.get("kalimat", ""),
+                "frasa_trigger": trig, "id_klip": c["id"], "alasan": f"Round-robin #{c_idx + 1:02d}",
             })
         return {"pilihan": pilihan}
 
-    stop = {
-        "yang", "dan", "di", "ke", "dari", "untuk", "dengan", "pada",
-        "ini", "itu", "ada", "atau", "juga",
-    }
+    stop = {"yang", "dan", "di", "ke", "dari", "untuk", "dengan", "pada", "ini", "itu", "ada", "atau", "juga"}
     used_recent: List[str] = []
     for k in kals:
-        q_words = set(
-            re.findall(
-                r"[a-z0-9]{3,}",
-                (k.get("kalimat", "") + " " + k.get("keyword", "")).lower(),
-            )
-        ) - stop
+        q_words = set(re.findall(r"[a-z0-9]{3,}", (k.get("kalimat", "") + " " + k.get("keyword", "")).lower())) - stop
         best_c, best_sc = klips[0], -1
         for c in klips:
-            c_words = set(
-                re.findall(
-                    r"[a-z0-9]{3,}",
-                    (c.get("nama_file", "") + " " + c.get("deskripsi_visual", "")).lower(),
-                )
-            ) - stop
-            sc = (
-                len(q_words & c_words) * 3
-                - (2 if c.get("id") in used_recent[-2:] else 0)
-            )
+            c_words = set(re.findall(r"[a-z0-9]{3,}", (c.get("nama_file", "") + " " + c.get("deskripsi_visual", "")).lower())) - stop
+            sc = len(q_words & c_words) * 3 - (2 if c.get("id") in used_recent[-2:] else 0)
             if sc > best_sc:
                 best_sc, best_c = sc, c
         used_recent.append(best_c["id"])
-        trig = " ".join(
-            re.sub(r"[^a-zA-Z0-9\s]", "", k.get("kalimat", "").lower()).split()[:4]
-        )
+        trig = " ".join(re.sub(r"[^a-zA-Z0-9\s]", "", k.get("kalimat", "").lower()).split()[:4])
         pilihan.append({
-            "no": k.get("no", 1),
-            "kalimat": k.get("kalimat", ""),
-            "frasa_trigger": trig,
-            "id_klip": best_c["id"],
-            "alasan": f"Kecocokan kata kunci ({max(best_sc, 1)} poin)",
+            "no": k.get("no", 1), "kalimat": k.get("kalimat", ""),
+            "frasa_trigger": trig, "id_klip": best_c["id"], "alasan": f"Kecocokan kata kunci ({max(best_sc, 1)} poin)",
         })
     return {"pilihan": pilihan}
 
@@ -729,11 +718,7 @@ def run_auto_broll(
     dirty = False
     for c in clips:
         sz = os.path.getsize(c["path"])
-        if (
-            c["name"] in cache
-            and cache[c["name"]].get("size") == sz
-            and cache[c["name"]].get("deskripsi")
-        ):
+        if c["name"] in cache and cache[c["name"]].get("size") == sz and cache[c["name"]].get("deskripsi"):
             continue
         try:
             out = _gemini_vision_label(c.get("frames") or [], c["name"])
@@ -741,18 +726,12 @@ def run_auto_broll(
                 cache[c["name"]] = {"size": sz, **out}
             else:
                 clean_nm = re.sub(r"^\d+_", "", os.path.splitext(c["name"])[0]).replace("_", " ")
-                cache[c["name"]] = {
-                    "size": sz, "deskripsi": clean_nm, "tag": clean_nm.split(),
-                    "ada_orang": True, "wajah_jelas": False,
-                }
+                cache[c["name"]] = {"size": sz, "deskripsi": clean_nm, "tag": clean_nm.split(), "ada_orang": True, "wajah_jelas": False}
             dirty = True
         except Exception as e:
             print(f"(!) Gagal label {c['name']}: {str(e)[:140]}")
             clean_nm = re.sub(r"^\d+_", "", os.path.splitext(c["name"])[0]).replace("_", " ")
-            cache[c["name"]] = {
-                "size": sz, "deskripsi": clean_nm, "tag": clean_nm.split(),
-                "ada_orang": True, "wajah_jelas": False,
-            }
+            cache[c["name"]] = {"size": sz, "deskripsi": clean_nm, "tag": clean_nm.split(), "ada_orang": True, "wajah_jelas": False}
             dirty = True
 
     if dirty:
@@ -762,8 +741,7 @@ def run_auto_broll(
     ids = {f"K{i + 1:02d}": c for i, c in enumerate(clips)}
     klip_list = [
         {
-            "id": k,
-            "nama_file": c["name"],
+            "id": k, "nama_file": c["name"],
             "deskripsi_visual": cache.get(c["name"], {}).get("deskripsi", c["name"]),
             "ada_orang": cache.get(c["name"], {}).get("ada_orang", False),
         }
@@ -772,20 +750,11 @@ def run_auto_broll(
 
     if scenes:
         kal_list = [
-            {
-                "no": idx + 1,
-                "kalimat": sc.get("narasi", ""),
-                "visual_yang_dibutuhkan": sc.get("visual_literal", ""),
-                "keyword": sc.get("keyword_cari", ""),
-            }
-            for idx, sc in enumerate(scenes)
-            if sc.get("narasi")
+            {"no": idx + 1, "kalimat": sc.get("narasi", ""), "visual_yang_dibutuhkan": sc.get("visual_literal", ""), "keyword": sc.get("keyword_cari", "")}
+            for idx, sc in enumerate(scenes) if sc.get("narasi")
         ]
     else:
-        kal_list = [
-            {"no": idx + 1, "kalimat": u, "visual_yang_dibutuhkan": u}
-            for idx, u in enumerate(unit_texts)
-        ]
+        kal_list = [{"no": idx + 1, "kalimat": u, "visual_yang_dibutuhkan": u} for idx, u in enumerate(unit_texts)]
 
     hints: Dict[str, str] = {}
     scene_pairs: List[dict] = []
@@ -797,11 +766,26 @@ def run_auto_broll(
 
     try:
         if use_api:
-            match_prompt = (
-                f"Pasangkan SETIAP kalimat dengan 1 klip.\n"
-                f"DAFTAR KALIMAT:\n{json.dumps(kal_list, ensure_ascii=False)}\n\n"
-                f"DAFTAR KLIP:\n{json.dumps(klip_list, ensure_ascii=False)}\n"
-            )
+            # ── PROMPT MATCHING BROLL CLAUDE ──
+            match_prompt = f"""Kamu adalah asisten editor dokumenter. Pasangkan SETIAP kalimat narasi dengan 1 klip video/gambar yang PALING MEMBUKTIKAN isi kalimat tersebut.
+
+DAFTAR KALIMAT:
+{json.dumps(kal_list, ensure_ascii=False)}
+
+DAFTAR KLIP TERSEDIA:
+{json.dumps(klip_list, ensure_ascii=False)}
+
+ATURAN:
+- Pasangkan setiap "no" dengan 1 "id_klip" (K01, K02, dst).
+- Jangan memakai 1 klip untuk lebih dari 2 kalimat berturut-turut.
+
+OUTPUT JSON VALID:
+{{
+  "pilihan": [
+    {{"no": 1, "kalimat": "...", "frasa_trigger": "...", "id_klip": "K01", "alasan": "..."}}
+  ]
+}}
+"""
             res_match = _call_claude_api(client, match_prompt, model)
         else:
             res_match = _local_broll_matcher(kal_list, klip_list)
@@ -813,15 +797,12 @@ def run_auto_broll(
             kal_txt = str(p.get("kalimat") or "").strip()
             trig = str(p.get("frasa_trigger") or "").strip()
             if not trig and kal_txt:
-                trig = " ".join(
-                    re.sub(r"[^a-zA-Z0-9\s]", "", kal_txt.lower()).split()[:4]
-                )
+                trig = " ".join(re.sub(r"[^a-zA-Z0-9\s]", "", kal_txt.lower()).split()[:4])
             if trig:
                 hints[trig] = c["name"]
             scene_pairs.append({
                 "no": p.get("no"), "kalimat": kal_txt,
-                "klip": c["name"],
-                "alasan": str(p.get("alasan") or "").strip(),
+                "klip": c["name"], "alasan": str(p.get("alasan") or "").strip(),
             })
     except Exception as e:
         print(f"(!) Pencocokan B-roll gagal: {str(e)[:180]}")
@@ -850,9 +831,7 @@ def apply_edit_command(state: dict, raw_cmd: str) -> dict:
                     nums.update(range(int(a), int(b) + 1))
             elif tok.isdigit():
                 nums.add(int(tok))
-        state["overlays"] = [
-            o for i, o in enumerate(state.get("overlays", []), 1) if i not in nums
-        ]
+        state["overlays"] = [o for i, o in enumerate(state.get("overlays", []), 1) if i not in nums]
 
     elif cmd == "/tema":
         t = arg.lower()
@@ -860,10 +839,7 @@ def apply_edit_command(state: dict, raw_cmd: str) -> dict:
             state["theme"] = t
 
     elif cmd == "/hook":
-        state["hook_lines"] = (
-            [] if arg == "-"
-            else [h.strip().upper() for h in arg.split("|") if h.strip()]
-        )
+        state["hook_lines"] = [] if arg == "-" else [h.strip().upper() for h in arg.split("|") if h.strip()]
 
     elif cmd == "/cta":
         state["cta_text"] = "" if arg == "-" else arg.upper()
@@ -878,10 +854,7 @@ def apply_edit_command(state: dict, raw_cmd: str) -> dict:
             k, v = [x.strip() for x in chunk.split("=", 1)]
             if not k or not v:
                 continue
-            matched_name = (
-                next((nm for nm in usable if nm.lower() == v.lower()), None)
-                or next((nm for nm in usable if v.lower() in nm.lower()), None)
-            )
+            matched_name = next((nm for nm in usable if nm.lower() == v.lower()), None) or next((nm for nm in usable if v.lower() in nm.lower()), None)
             if not matched_name:
                 continue
             if k.isdigit():
@@ -896,10 +869,7 @@ def apply_edit_command(state: dict, raw_cmd: str) -> dict:
     elif cmd == "/buang_klip":
         bad = {x.strip().lower() for x in arg.split(",") if x.strip()}
         state["excluded_clips"] = list(set(state.get("excluded_clips", [])) | bad)
-        state["clip_hints"] = {
-            f: nm for f, nm in state.get("clip_hints", {}).items()
-            if not any(b in nm.lower() for b in bad)
-        }
+        state["clip_hints"] = {f: nm for f, nm in state.get("clip_hints", {}).items() if not any(b in nm.lower() for b in bad)}
 
     return state
 
@@ -969,23 +939,11 @@ def _safe_rm(path: str) -> None:
         print(f"[cleanup] gagal hapus {path}: {str(e)[:120]}")
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# 16. RENDER FINAL VIDEO — v2.1 (patch Batch A: set _rotoDisabled fallback)
-# ═══════════════════════════════════════════════════════════════════════════
-
-def render_final_video(
-    state: dict, proj_dir: str, work_dir: str,
-    remo_dir: str = REMOTION_DIR,
-) -> str:
+def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str = REMOTION_DIR) -> str:
     os.makedirs(work_dir, exist_ok=True)
-
     vo_path = os.path.join(work_dir, "VO_padat.wav")
     if not os.path.exists(vo_path):
-        audio_cands = sorted(
-            glob.glob(f"{proj_dir}/*.mp3")
-            + glob.glob(f"{proj_dir}/*.m4a")
-            + glob.glob(f"{proj_dir}/*.wav")
-        )
+        audio_cands = sorted(glob.glob(f"{proj_dir}/*.mp3") + glob.glob(f"{proj_dir}/*.m4a") + glob.glob(f"{proj_dir}/*.wav"))
         assert audio_cands, f"File audio VO tidak ditemukan di {proj_dir}"
         vo_path = tighten_vo(audio_cands[0], work_dir)
 
@@ -1017,10 +975,7 @@ def render_final_video(
         sfx_events.append((t0, variant))
     sfx_events.sort()
 
-    clips = [
-        c for c in scan_local_clips(proj_dir, work_dir, extract_frames=False)
-        if not any(ex in c["name"].lower() for ex in excluded)
-    ]
+    clips = [c for c in scan_local_clips(proj_dir, work_dir, extract_frames=False) if not any(ex in c["name"].lower() for ex in excluded)]
     assert clips, "Tidak ada klip B-roll tersisa untuk dirender!"
     clips = prepare_still_clips(clips, work_dir)
 
@@ -1047,28 +1002,20 @@ def render_final_video(
             hint_t.append((words[i]["t0"], clipname))
 
     def overlap_ok(c, ss, d_seg, relax):
-        return all(
-            min(ss + d_seg, b) - max(ss, a) <= relax * d_seg
-            for a, b in used[c["key"]]
-        )
+        return all(min(ss + d_seg, b) - max(ss, a) <= relax * d_seg for a, b in used[c["key"]])
 
     def pick_shot(d_seg, t_start, t_end, rr):
         order = clips[rr % len(clips):] + clips[:rr % len(clips)]
         for t, nm in hint_t:
             if t_start <= t <= t_end:
                 exact = [c for c in clips if c["name"].lower() == nm.lower()]
-                partial = [
-                    c for c in clips
-                    if nm.lower() in c["name"].lower() and c not in exact
-                ]
+                partial = [c for c in clips if nm.lower() in c["name"].lower() and c not in exact]
                 order = (exact or partial) + order
         for relax in (0.0, 0.5, 0.8, 1.0):
             for c in order:
-                if c["dur"] < d_seg + 0.4:
-                    continue
+                if c["dur"] < d_seg + 0.4: continue
                 grid = list(np.arange(0, c["dur"] - d_seg - 0.3, 0.5))
-                if not grid:
-                    continue
+                if not grid: continue
                 k0 = next((k for k, s in enumerate(grid) if s >= ptr[c["key"]]), 0)
                 for ss in grid[k0:] + grid[:k0]:
                     if overlap_ok(c, ss, d_seg, relax):
@@ -1083,10 +1030,7 @@ def render_final_video(
         c, ss, loop = pick_shot(d_seg, bounds[i] / FPS, bounds[i + 1] / FPS, i)
         used[c["key"]].append((ss, ss + d_seg))
         ptr[c["key"]] = ss + d_seg
-        shots.append({
-            "i": i, "clip": c, "ss": ss, "dur": d_seg,
-            "frames": fr, "t": bounds[i] / FPS, "loop": loop,
-        })
+        shots.append({"i": i, "clip": c, "ss": ss, "dur": d_seg, "frames": fr, "t": bounds[i] / FPS, "loop": loop})
 
     shots_dir = os.path.join(work_dir, "shots")
     os.makedirs(shots_dir, exist_ok=True)
@@ -1094,27 +1038,13 @@ def render_final_video(
     phone_png = os.path.join(work_dir, "phone.png")
     if not IS_LONG and not os.path.exists(phone_png):
         sd = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(sd).rounded_rectangle(
-            [80, 427, 1000, 962], radius=56, fill=(0, 0, 0, 130)
-        )
+        ImageDraw.Draw(sd).rounded_rectangle([80, 427, 1000, 962], radius=56, fill=(0, 0, 0, 130))
         l_ph = sd.filter(ImageFilter.GaussianBlur(18))
         d_ph = ImageDraw.Draw(l_ph)
-        d_ph.rounded_rectangle(
-            [80, 413, 1000, 948], radius=56, fill=(17, 17, 17, 255),
-            outline=(64, 64, 64, 255), width=3,
-        )
+        d_ph.rounded_rectangle([80, 413, 1000, 948], radius=56, fill=(17, 17, 17, 255), outline=(64, 64, 64, 255), width=3)
         hole = Image.new("L", (W, H), 255)
-        ImageDraw.Draw(hole).rounded_rectangle(
-            [100, 433, 980, 928], radius=26, fill=0
-        )
-        l_ph.putalpha(
-            Image.fromarray(
-                np.minimum(
-                    np.array(l_ph.getchannel("A")),
-                    np.array(hole),
-                ).astype(np.uint8)
-            )
-        )
+        ImageDraw.Draw(hole).rounded_rectangle([100, 433, 980, 928], radius=26, fill=0)
+        l_ph.putalpha(Image.fromarray(np.minimum(np.array(l_ph.getchannel("A")), np.array(hole)).astype(np.uint8)))
         l_ph.save(phone_png)
 
     scale_up_w = int(W * 1.5)
@@ -1128,64 +1058,26 @@ def render_final_video(
         still = bool(c.get("still"))
         drift = 0.0 if still else DRIFT
         pre = ["-stream_loop", "-1"] if s["loop"] else []
-        if c["is_img"]:
-            pre = ["-loop", "1"]
-        base = (
-            ["ffmpeg", "-y", "-v", "error"]
-            + pre
-            + ["-ss", f"{s['ss']:.3f}", "-t", f"{s['dur'] + 0.4:.3f}",
-               "-i", c["path"], "-an"]
-        )
-        out = ["-frames:v", str(fr), "-r", "30", "-c:v", "libx264",
-               "-crf", "16", "-preset", "ultrafast", "-pix_fmt", "yuv420p", out_p]
+        if c["is_img"]: pre = ["-loop", "1"]
+        base = ["ffmpeg", "-y", "-v", "error"] + pre + ["-ss", f"{s['ss']:.3f}", "-t", f"{s['dur'] + 0.4:.3f}", "-i", c["path"], "-an"]
+        out = ["-frames:v", str(fr), "-r", "30", "-c:v", "libx264", "-crf", "16", "-preset", "ultrafast", "-pix_fmt", "yuv420p", out_p]
 
         if IS_LONG:
             g = "" if still else f"{grade},"
             if c.get("vertical", False) and not still:
-                fc = (
-                    f"[0:v]fps=30,{grade},split=2[a][b];"
-                    f"[a]scale={W}:{H}:force_original_aspect_ratio=increase,"
-                    f"crop={W}:{H},boxblur=35:6,eq=brightness=-0.12[bg];"
-                    f"[b]scale=-2:{H}:flags=lanczos[fg];"
-                    f"[bg][fg]overlay=x='(W-w)/2':y='(H-h)/2',"
-                    f"scale={scale_up_w}:{scale_up_h},"
-                    f"{motion_filter(fr, drift, kin, kout)},format=yuv420p[v]"
-                )
+                fc = (f"[0:v]fps=30,{grade},split=2[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=35:6,eq=brightness=-0.12[bg];[b]scale=-2:{H}:flags=lanczos[fg];[bg][fg]overlay=x='(W-w)/2':y='(H-h)/2',scale={scale_up_w}:{scale_up_h},{motion_filter(fr, drift, kin, kout)},format=yuv420p[v]")
                 sh(base + ["-filter_complex", fc, "-map", "[v]"] + out)
             else:
-                vf = (
-                    f"fps=30,{g}scale={scale_up_w}:{scale_up_h}"
-                    f":force_original_aspect_ratio=increase,"
-                    f"crop={scale_up_w}:{scale_up_h},"
-                    f"{motion_filter(fr, drift, kin, kout)},format=yuv420p"
-                )
+                vf = f"fps=30,{g}scale={scale_up_w}:{scale_up_h}:force_original_aspect_ratio=increase,crop={scale_up_w}:{scale_up_h},{motion_filter(fr, drift, kin, kout)},format=yuv420p"
                 sh(base + ["-vf", vf] + out)
         else:
             if c.get("vertical", True):
                 g = "" if still else f"{grade},"
-                vf = (
-                    f"fps=30,{g}scale=1620:2880:force_original_aspect_ratio=increase,"
-                    f"crop=1620:2880,"
-                    f"{motion_filter(fr, drift, kin, kout)},format=yuv420p"
-                )
+                vf = f"fps=30,{g}scale=1620:2880:force_original_aspect_ratio=increase,crop=1620:2880,{motion_filter(fr, drift, kin, kout)},format=yuv420p"
                 sh(base + ["-vf", vf] + out)
             else:
-                zp = (
-                    f"zoompan=z='1+{DRIFT}*on/{max(fr - 1, 1)}'"
-                    f":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
-                    f":d=1:s=880x495:fps=30"
-                )
-                fc = (
-                    f"[0:v]fps=30,{grade},split=2[a][b];"
-                    f"[a]scale=1080:1920:force_original_aspect_ratio=increase,"
-                    f"crop=1080:1920,boxblur=40:6,eq=brightness=-0.12[bg];"
-                    f"[b]scale=880:495:force_original_aspect_ratio=increase,"
-                    f"crop=880:495,{zp}[fg];"
-                    f"[bg][fg]overlay=100:433[t];[t][1:v]overlay=0:0:format=auto,"
-                    f"format=yuv420p[v0];"
-                    f"[v0]scale=1620:2880,{motion_filter(fr, 0.0, kin, kout)},"
-                    f"format=yuv420p[v]"
-                )
+                zp = f"zoompan=z='1+{DRIFT}*on/{max(fr - 1, 1)}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=880x495:fps=30"
+                fc = (f"[0:v]fps=30,{grade},split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=40:6,eq=brightness=-0.12[bg];[b]scale=880:495:force_original_aspect_ratio=increase,crop=880:495,{zp}[fg];[bg][fg]overlay=100:433[t];[t][1:v]overlay=0:0:format=auto,format=yuv420p[v0];[v0]scale=1620:2880,{motion_filter(fr, 0.0, kin, kout)},format=yuv420p[v]")
                 inp = base[:-1] + ["-loop", "1", "-i", phone_png, "-an"]
                 sh(inp + ["-filter_complex", fc, "-map", "[v]"] + out)
         return out_p
@@ -1195,11 +1087,9 @@ def render_final_video(
     with ThreadPoolExecutor(max_workers=workers) as ex:
         futs = [ex.submit(render_shot, s) for s in shots]
         try:
-            for f in as_completed(futs):
-                f.result()
+            for f in as_completed(futs): f.result()
         except Exception:
-            for f in futs:
-                f.cancel()
+            for f in futs: f.cancel()
             raise
 
     list_txt = os.path.join(work_dir, "list.txt")
@@ -1208,12 +1098,8 @@ def render_final_video(
             shot_p = os.path.join(shots_dir, f"s{s['i']:03d}.mp4")
             fh.write(f"file '{_concat_quote(shot_p)}'\n")
     base_mp4 = os.path.join(work_dir, "base.mp4")
-    sh(["ffmpeg", "-y", "-v", "error",
-        "-f", "concat", "-safe", "0", "-i", list_txt,
-        "-c", "copy", base_mp4])
-
-    _safe_rm(shots_dir)
-    _safe_rm(list_txt)
+    sh(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", list_txt, "-c", "copy", base_mp4])
+    _safe_rm(shots_dir); _safe_rm(list_txt)
 
     try:
         from remotion_builder import prepare_remotion_project
@@ -1221,43 +1107,25 @@ def render_final_video(
         raise RuntimeError(f"Gagal import remotion_builder: {e}")
 
     prepare_remotion_project(remo_dir, is_long=IS_LONG)
-    os.makedirs(f"{remo_dir}/out", exist_ok=True)
-    os.makedirs(f"{remo_dir}/public", exist_ok=True)
+    os.makedirs(f"{remo_dir}/out", exist_ok=True); os.makedirs(f"{remo_dir}/public", exist_ok=True)
 
     _hex = lambda t: "#%02X%02X%02X" % tuple(t)
     _t = THEMES[theme_name]
     t_props = {
-        "hex": {
-            "green": _hex(_t["g"]), "dark": _hex(_t["d"]),
-            "mid": _hex(_t["m"]), "cream": _hex(_t["c"]),
-            "orange": _hex(_t["a"]), "black": _hex(_t["k"]),
-        },
-        "vars": {
-            "--g": "%d,%d,%d" % _t["g"], "--d": "%d,%d,%d" % _t["d"],
-            "--a": "%d,%d,%d" % _t["a"], "--c": "%d,%d,%d" % _t["c"],
-            "--v": "%d,%d,%d" % _t["v"],
-        },
+        "hex": {"green": _hex(_t["g"]), "dark": _hex(_t["d"]), "mid": _hex(_t["m"]), "cream": _hex(_t["c"]), "orange": _hex(_t["a"]), "black": _hex(_t["k"])},
+        "vars": {"--g": "%d,%d,%d" % _t["g"], "--d": "%d,%d,%d" % _t["d"], "--a": "%d,%d,%d" % _t["a"], "--c": "%d,%d,%d" % _t["c"], "--v": "%d,%d,%d" % _t["v"]},
     }
 
     glass_src = None
     blur_p = f"{remo_dir}/public/base_blur.mp4"
     try:
         bw, bh = (480, 270) if IS_LONG else (270, 480)
-        sh([
-            "ffmpeg", "-y", "-v", "error", "-i", base_mp4,
-            "-vf", (
-                f"scale={bw}:{bh}:flags=area,gblur=sigma=2.2,"
-                f"scale={W}:{H}:flags=bicubic,eq=brightness=-0.04"
-            ),
-            "-an", "-c:v", "libx264", "-crf", "24", "-preset", "veryfast",
-            "-g", "15", "-pix_fmt", "yuv420p", blur_p,
-        ])
+        sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4, "-vf", f"scale={bw}:{bh}:flags=area,gblur=sigma=2.2,scale={W}:{H}:flags=bicubic,eq=brightness=-0.04", "-an", "-c:v", "libx264", "-crf", "24", "-preset", "veryfast", "-g", "15", "-pix_fmt", "yuv420p", blur_p])
         glass_src = "base_blur.mp4"
     except Exception as e:
         print(f"[peringatan] Latar kaca dilewati: {str(e)[:200]}")
 
     conc = str(RENDER_CONCURRENCY)
-
     roto_tmp_files: List[str] = []
     try:
         from roto_helper import extract_roto_layer
@@ -1273,20 +1141,11 @@ def render_final_video(
                 roto_out = os.path.join(remo_dir, "public", roto_name)
                 roto_tmp_files.append(seg_mp4)
                 try:
-                    sh([
-                        "ffmpeg", "-y", "-v", "error",
-                        "-ss", f"{o['t0']:.3f}", "-t", f"{seg_dur:.3f}",
-                        "-i", base_mp4, "-an",
-                        "-c:v", "libx264", "-crf", "18",
-                        "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-                        seg_mp4,
-                    ])
+                    sh(["ffmpeg", "-y", "-v", "error", "-ss", f"{o['t0']:.3f}", "-t", f"{seg_dur:.3f}", "-i", base_mp4, "-an", "-c:v", "libx264", "-crf", "18", "-preset", "ultrafast", "-pix_fmt", "yuv420p", seg_mp4])
                     if extract_roto_layer(seg_mp4, roto_out, fps=FPS):
                         o["rotoSrc"] = roto_name
                         print(f"[roto] Layer subjek aktif: {roto_name}")
                     else:
-                        # FIX v2.1: tandai fallback supaya Remotion render
-                        # sebagai KineticTypo, bukan RotoTypo (cegah layar hitam)
                         o["_rotoDisabled"] = True
                         print(f"[roto] Fallback ke teks biasa untuk overlay #{idx_ov + 1}")
                 except Exception as e:
@@ -1294,53 +1153,27 @@ def render_final_video(
                     print(f"[roto] Gagal overlay #{idx_ov + 1}, fallback: {str(e)[:120]}")
 
     def render_overlay(glass):
-        props = {
-            "overlays": ovs,
-            "fps": FPS,
-            "durationInFrames": n_frames,
-            "images": [],
-            "captions": caps,
-            "theme": t_props,
-            "glassSrc": glass,
-            "applyGlobalRig": RIG_ENABLED,
-        }
-        with open(f"{remo_dir}/props.json", "w") as fh:
-            json.dump(props, fh, sort_keys=True)
+        props = {"overlays": ovs, "fps": FPS, "durationInFrames": n_frames, "images": [], "captions": caps, "theme": t_props, "glassSrc": glass, "applyGlobalRig": RIG_ENABLED}
+        with open(f"{remo_dir}/props.json", "w") as fh: json.dump(props, fh, sort_keys=True)
 
         ov_file, codec = f"{remo_dir}/out/overlay.webm", "vp9"
         try:
-            sh([
-                "npx", "remotion", "render", "src/index.ts", "Overlay",
-                ov_file, "--props=props.json", "--codec=vp9",
-                "--pixel-format=yuva420p", "--image-format=png",
-                "--crf=18", "--overwrite", f"--concurrency={conc}",
-            ], cwd=remo_dir)
+            sh(["npx", "remotion", "render", "src/index.ts", "Overlay", ov_file, "--props=props.json", "--codec=vp9", "--pixel-format=yuva420p", "--image-format=png", "--crf=18", "--overwrite", f"--concurrency={conc}"], cwd=remo_dir)
         except Exception as e:
             print(f"[peringatan] VP9 gagal ({str(e)[-300:]}); beralih ke ProRes 4444...")
             codec = "prores"
             ov_file = f"{remo_dir}/out/overlay.mov"
-            sh([
-                "npx", "remotion", "render", "src/index.ts", "Overlay",
-                ov_file, "--props=props.json", "--codec=prores",
-                "--prores-profile=4444", "--pixel-format=yuva444p10le",
-                "--image-format=png", "--overwrite",
-                f"--concurrency={conc}",
-            ], cwd=remo_dir)
+            sh(["npx", "remotion", "render", "src/index.ts", "Overlay", ov_file, "--props=props.json", "--codec=prores", "--prores-profile=4444", "--pixel-format=yuva444p10le", "--image-format=png", "--overwrite", f"--concurrency={conc}"], cwd=remo_dir)
         return ov_file, codec
 
     try:
         overlay_file, used_codec = render_overlay(glass_src)
     except Exception as e:
-        if glass_src is None:
-            raise
-        print(
-            f"[peringatan] Render dgn latar kaca gagal ({str(e)[-300:]}); "
-            f"mengulang tanpa latar kaca..."
-        )
+        if glass_src is None: raise
+        print(f"[peringatan] Render dgn latar kaca gagal ({str(e)[-300:]}); mengulang tanpa latar kaca...")
         overlay_file, used_codec = render_overlay(None)
 
-    for p in roto_tmp_files:
-        _safe_rm(p)
+    for p in roto_tmp_files: _safe_rm(p)
 
     SR = 48000
     stem = _build_sfx_stem(sfx_events, dur, SR)
@@ -1348,27 +1181,11 @@ def render_final_video(
     wavfile.write(stem_wav, SR, np.stack([stem, stem], 1).astype(np.float32))
 
     mix_wav = os.path.join(work_dir, "mix.wav")
-    pan = (
-        "pan=stereo|c0=c0|c1=c0"
-        if vo_info.get("ch", 1) == 1
-        else "pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1"
-    )
+    pan = "pan=stereo|c0=c0|c1=c0" if vo_info.get("ch", 1) == 1 else "pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1"
     gain = 0.0
     for _ in range(cfg.LOUDNESS_MAX_ITER):
-        fc = (
-            f"[0:a]aresample=48000,afade=t=in:d=0.01,"
-            f"acompressor=threshold=0.09:ratio=3:attack=4:release=60,"
-            f"volume={gain:.2f}dB,"
-            f"alimiter=limit=0.63:attack=2:release=30:level=0,{pan}[v];"
-            f"[v][1:a]amix=inputs=2:normalize=0:duration=first,"
-            f"alimiter=limit=0.7:level=0[m]"
-        )
-        sh([
-            "ffmpeg", "-y", "-v", "error",
-            "-i", vo_path, "-i", stem_wav,
-            "-filter_complex", fc, "-map", "[m]",
-            "-ar", "48000", "-ac", "2", "-t", f"{dur:.4f}", mix_wav,
-        ])
+        fc = f"[0:a]aresample=48000,afade=t=in:d=0.01,acompressor=threshold=0.09:ratio=3:attack=4:release=60,volume={gain:.2f}dB,alimiter=limit=0.63:attack=2:release=30:level=0,{pan}[v];[v][1:a]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.7:level=0[m]"
+        sh(["ffmpeg", "-y", "-v", "error", "-i", vo_path, "-i", stem_wav, "-filter_complex", fc, "-map", "[m]", "-ar", "48000", "-ac", "2", "-t", f"{dur:.4f}", mix_wav])
         lufs, _ = measure(mix_wav)
         if not math.isfinite(lufs) or abs(lufs - TARGET_LUFS) < cfg.LOUDNESS_TOLERANCE:
             break
@@ -1379,43 +1196,13 @@ def render_final_video(
     out_name = f"{prefix}_{slug}.mp4"
     final_mp4 = os.path.join(work_dir, out_name)
 
-    fc_final = (
-        "[1:v]format=rgba[ov];"
-        "[0:v][ov]overlay=0:0:format=auto,format=yuv420p,"
-        "vignette=angle=PI/4.5"
-        + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "")
-        + "[v]"
-    )
-    ov_in = (
-        ["-c:v", "libvpx-vp9", "-i", overlay_file]
-        if used_codec == "vp9"
-        else ["-i", overlay_file]
-    )
-    sh(
-        ["ffmpeg", "-y", "-v", "error", "-i", base_mp4]
-        + ov_in
-        + [
-            "-i", mix_wav, "-filter_complex", fc_final,
-            "-map", "[v]", "-map", "2:a",
-            "-frames:v", str(n_frames), "-shortest",
-            "-c:v", "libx264", "-crf", str(FINAL_CRF),
-            "-maxrate", FINAL_MAXRATE, "-bufsize", "20M",
-            "-preset", "medium", "-pix_fmt", "yuv420p",
-            "-r", "30", "-c:a", "aac", "-b:a", "192k",
-            "-ar", "48000", "-ac", "2",
-            "-movflags", "+faststart", final_mp4,
-        ]
-    )
+    fc_final = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
+    ov_in = ["-c:v", "libvpx-vp9", "-i", overlay_file] if used_codec == "vp9" else ["-i", overlay_file]
+    sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4] + ov_in + ["-i", mix_wav, "-filter_complex", fc_final, "-map", "[v]", "-map", "2:a", "-frames:v", str(n_frames), "-shortest", "-c:v", "libx264", "-crf", str(FINAL_CRF), "-maxrate", FINAL_MAXRATE, "-bufsize", "20M", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", final_mp4])
 
     try:
-        _safe_rm(base_mp4)
-        _safe_rm(blur_p)
-        _safe_rm(mix_wav)
-        _safe_rm(stem_wav)
-        _safe_rm(overlay_file)
-        _safe_rm(os.path.join(work_dir, "stills"))
-        _safe_rm(os.path.join(work_dir, "frames"))
-        _safe_rm(os.path.join(work_dir, "phone.png"))
+        _safe_rm(base_mp4); _safe_rm(blur_p); _safe_rm(mix_wav); _safe_rm(stem_wav); _safe_rm(overlay_file)
+        _safe_rm(os.path.join(work_dir, "stills")); _safe_rm(os.path.join(work_dir, "frames")); _safe_rm(os.path.join(work_dir, "phone.png"))
     except Exception as e:
         print(f"[cleanup] ringan gagal: {str(e)[:120]}")
 
@@ -1428,10 +1215,7 @@ __all__ = [
     "DEFAULT_STYLE_NOTE", "THEMES", "ALLOWED_OVERLAY_TYPES",
     "run_auto_director", "scan_local_clips", "run_auto_broll",
     "apply_edit_command", "render_final_video",
-    "norm", "similar", "find_trigger",
-    "still_to_clip", "prepare_still_clips",
-    "cut_kind", "motion_filter",
-    "build_captions",
-    "lock_overlays", "_normalize_overlay_type",
-    "_safe_rm",
+    "norm", "similar", "find_trigger", "still_to_clip", "prepare_still_clips",
+    "cut_kind", "motion_filter", "build_captions", "lock_overlays",
+    "_normalize_overlay_type", "_safe_rm",
 ]
