@@ -245,9 +245,12 @@ def main():
         send_message(chat_id, f"🎬 <b>Disetujui!</b> Render <b>{plan_mode}</b> ({state.get('vo_dur',0):.1f} dtk)...")
 
     # ── FALLTHROUGH: EKSEKUSI RENDER ───────────────────────────────────────
-    from pipeline import render_final_video
-
-    final_mp4 = render_final_video(state, proj_dir, work_dir)
+        if state.get("shotlist_mode"):
+        from pipeline_shotlist import render_final_video_shotlist
+        final_mp4 = render_final_video_shotlist(state, proj_dir, work_dir)
+    else:
+        from pipeline import render_final_video
+        final_mp4 = render_final_video(state, proj_dir, work_dir)
     uploaded = upload_or_update_file(drive, folder_id, final_mp4, mime_type="video/mp4")
     
     link = uploaded.get("webViewLink", "https://drive.google.com")
