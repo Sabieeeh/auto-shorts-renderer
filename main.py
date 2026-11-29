@@ -134,6 +134,55 @@ def main():
         clean_text = smart_parser.strip_tags(raw_text)
 
         words, units, unit_texts = align_whisper(vo_padat, clean_text, vo_dur, model_name=cfg.WHISPER_MODEL)
+                # ═══ DETEKSI SHOTLIST MODE (BARU) ═══
+        shotlist_files = sorted(
+            glob.glob(f"{proj_dir}/WaktuVOB*.txt") +
+            glob.glob(f"{proj_dir}/shotlist*.txt")
+        )
+        
+        if shotlist_files:
+            print("[main] Shotlist terdeteksi, beralih ke mode Dokumenter.")
+            from shotlist_parser import parse_file
+            from asset_resolver import resolve_all
+            from telegram_card import format_shotlist_card
+
+            shotlist = parse_file(shotlist_files[0])
+            
+            all_files = []
+            for root, _, files in os.walk(proj_dir):
+                for f in files:
+                    if f.lower().endswith(('.mp4', '.mov', '.jpg', '.png')):
+                        rel_path = os.path.relpath(os.path.join(root, f), proj_dir)
+                        all_files.append(rel_path)
+
+            resolution = resolve_all(shotlist, all_files)
+
+            state = {
+                "folder_name": folder["name"], "folder_id": folder_id,
+                "plan_mode": plan_mode, "plan_source": "shotlist",
+                "shotlist_mode": True,
+                "vo_dur": vo_dur, "theme": cfg.safe_theme(theme_override if theme_override != "auto" else "hutan"),
+                "topic": os.path.basename(shotlist_files[0]),
+                "segments": shotlist["segments"],
+                "asset_resolution": resolution,
+                "words": words, "units": units,
+                "overlays": [], "hook_lines": [], "keywords": [], "cta_text": "",
+                "clip_hints": {}, "usable_names": all_files, "excluded_clips": []
+            }
+
+            with open(state_path, "w", encoding="utf-8") as fh:
+                json.dump(state, fh, ensure_ascii=False, indent=2)
+            upload_or_update_file(drive, folder_id, state_path, "plan_state.json", "application/json")
+
+            card_text = format_shotlist_card(shotlist, resolution)
+            send_message(chat_id, card_text)
+
+            if mode == "plan":
+                return
+            
+            send_message(chat_id, "⚠️ Mode shotlist baru mendukung 'plan'. Render akan diimplementasi di langkah berikutnya.")
+            return
+        # ═══ AKHIR DETEKSI SHOTLIST ═══
         client = _ensure_anthropic_client()
         
         plan = run_auto_director(client, clean_text, cfg.DEFAULT_STYLE_NOTE, project_note, model=model, parsed_tags=parsed_tags)
