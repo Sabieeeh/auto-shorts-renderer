@@ -32,14 +32,10 @@ def _fuzzy_match(desc: str, files: List[str], threshold: float = 0.4) -> Optiona
     return best_file if best_score >= threshold else None
 
 def resolve_all(shotlist: dict, available_files: List[str]) -> Dict[str, Any]:
-    """
-    Iterasi semua shot di shotlist, tentukan tier dan file-nya.
-    Output: dict dengan key 'seg_XXX_shot_Y'
-    """
     resolution = {}
     
-    # Filter file berdasarkan folder (jika user menaruh di subfolder)
-    local_files = [f for f in available_files if "footage_lokal/" in f]
+    # File di folder utama (tanpa garis miring) otomatis dianggap footage lokal
+    local_files = [f for f in available_files if "footage_lokal/" in f or "/" not in f]
     license_files = [f for f in available_files if "footage_lisensi/" in f]
     all_media = [f for f in available_files if f.lower().endswith(('.mp4', '.mov', '.jpg', '.png'))]
 
@@ -50,31 +46,27 @@ def resolve_all(shotlist: dict, available_files: List[str]) -> Dict[str, Any]:
             desc = shot["desc"]
             role = shot.get("role", "stock")
             
-            # 1. Coba cari di footage_lokal
-            match = _fuzzy_match(desc, local_files)
+            # Pencocokan dibuat lebih longgar (threshold 0.2)
+            match = _fuzzy_match(desc, local_files, threshold=0.2)
             if match:
                 resolution[key] = {"path": match, "tier": 1, "status": "OK"}
                 continue
                 
-            # 2. Coba cari di footage_lisensi
             match = _fuzzy_match(desc, license_files)
             if match:
                 resolution[key] = {"path": match, "tier": 2, "status": "OK (Lisensi)"}
                 continue
                 
-            # 3. Cek apakah ini visual generated (peta, diagram, dll)
             low_desc = desc.lower()
             if any(k in low_desc for k in ["peta", "diagram", "timeline", "terbelah", "animasi", "grafik"]):
                 resolution[key] = {"path": "GENERATED", "tier": 3, "status": "Remotion"}
                 continue
                 
-            # 4. Cari match longgar di semua file
             match = _fuzzy_match(desc, all_media, threshold=0.2)
             if match:
                 resolution[key] = {"path": match, "tier": 2.5, "status": "Match Longgar"}
                 continue
                 
-            # 5. Placeholder
             resolution[key] = {"path": "PLACEHOLDER", "tier": 4, "status": "Butuh File"}
             
     return resolution
