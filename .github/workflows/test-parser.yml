@@ -1,0 +1,48 @@
+name: Test Shotlist Parser
+
+on:
+  workflow_dispatch:
+    inputs:
+      fixture:
+        description: 'Nama file fixture'
+        required: true
+        default: 'baduy_shotlist.txt'
+      segment_spotcheck:
+        description: 'Segmen yang di-print detail'
+        required: false
+        default: '1,5,15,30,45,60'
+
+jobs:
+  test-parser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          
+      - name: Cek file & jalankan parser
+        run: |
+          FIX="tests/fixtures/${{ github.event.inputs.fixture }}"
+          echo "SUMMARY PARSING:"
+          python shotlist_parser.py "$FIX"
+          
+      - name: Spot-check segmen
+        run: |
+          mkdir -p /tmp/out
+          python shotlist_parser.py "tests/fixtures/${{ github.event.inputs.fixture }}" --json > /tmp/out/parsed.json
+          python - <<'PY'
+          import json, os
+          parsed = json.load(open('/tmp/out/parsed.json'))
+          segs = {s['seg_no']: s for s in parsed['segments']}
+          targets = [x.strip() for x in os.environ.get('TARGETS','').split(',') if x.strip()]
+          for t in targets:
+              if not t.isdigit(): continue
+              s = segs.get(int(t))
+              if s:
+                  print(f"\n[{s['seg_no']:02d}] {s['t_start']:.0f}-{s['t_end']:.0f}s ({len(s['shots'])} shot)")
+                  for sh in s['shots']: print(f"  - {sh['desc'][:60]}")
+              else: print(f"\nSegmen {t} tidak ada")
+          PY
+        env:
+          TARGETS: ${{ github.event.inputs.segment_spotcheck }}
