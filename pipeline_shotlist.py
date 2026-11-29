@@ -84,15 +84,16 @@ def render_final_video_shotlist(state: dict, proj_dir: str, work_dir: str, remo_
         })
 
     print(f"Merender {len(shots_meta)} shot untuk shotlist...")
-    # Panggil fungsi render_shot dari modul pipeline (kita perlu memodifikasi sedikit)
-    # Trik: kita buat fungsi internal di sini yang memanggil FFmpeg
+    
     def _render_shot(s: dict) -> str:
         c, fr = s["clip"], s["frames"]
         out_p = os.path.join(shots_dir, f"s{s['i']:03d}.mp4")
         still = bool(c.get("still"))
         pre = ["-stream_loop", "-1"] if s["loop"] else []
         if c["is_img"]: pre = ["-loop", "1"]
-        base = ["ffmpeg", "-y", "-v", "error"] + pre + ["-ss", f"{s['ss']:.3f}", "-t", f"{s['dur'] + 0.4:.3f}", "-i", c["path"], "-an"]
+        
+        # KITA HAPUS "-an" DI SINI AGAR SUARA ASLI VIDEO (AMBIENT) TERDENGAR
+        base = ["ffmpeg", "-y", "-v", "error"] + pre + ["-ss", f"{s['ss']:.3f}", "-t", f"{s['dur'] + 0.4:.3f}", "-i", c["path"]]
         out = ["-frames:v", str(fr), "-r", str(cfg.FPS), "-c:v", "libx264", "-crf", "16", "-preset", "ultrafast", "-pix_fmt", "yuv420p", out_p]
         
         if cfg.IS_LONG:
@@ -121,14 +122,21 @@ def render_final_video_shotlist(state: dict, proj_dir: str, work_dir: str, remo_
     from remotion_builder import prepare_remotion_project
     prepare_remotion_project(remo_dir, is_long=cfg.IS_LONG)
     os.makedirs(f"{remo_dir}/out", exist_ok=True); os.makedirs(f"{remo_dir}/public", exist_ok=True)
-
-    # Ambil overlay dari segments
+    
     ovs = []
+    script_total = segments[-1]["t_end"] if segments else dur
+    scale = dur / script_total  # Penyesuaian waktu Overlay
+    
     for seg in segments:
         for ov in seg.get("overlays", []):
             o = dict(ov)
             o.pop("_default_dur", None)
             o.pop("offset", None)
+            
+            # Skala waktu overlay agar pas dengan VO asli
+            o["t0"] = o["t0"] * scale
+            o["t1"] = o["t1"] * scale
+            
             # Fallback tipe agar Remotion tidak crash
             if o["type"] not in cfg.ALLOWED_OVERLAY_TYPES:
                 o["type"] = "kinetic_typo"
@@ -147,14 +155,16 @@ def render_final_video_shotlist(state: dict, proj_dir: str, work_dir: str, remo_
     ov_file = f"{remo_dir}/out/overlay.webm"
     sh(["npx", "remotion", "render", "src/index.ts", "Overlay", ov_file, "--props=props.json", "--codec=vp9", "--pixel-format=yuva420p", "--image-format=png", "--crf=18", "--overwrite", f"--concurrency=2"], cwd=remo_dir)
 
-    # 6. Final Mux (Gabung Video + Audio VO + Overlay)
-    mix_wav = vo_path # Kita pakai VO asli (tanpa SFX dulu untuk simplifikasi)
+    # 6. Final Mux (Gabung Video + Audio VO + Ambient Sound dari video asli)
+    mix_wav = vo_path
     slug = re.sub(r"[^a-z0-9]+", "_", str(state.get("topic", "video")).lower()).strip("_")[:40] or "video"
     prefix = "Long" if cfg.IS_LONG else "Short"
     final_mp4 = os.path.join(work_dir, f"{prefix}_{slug}.mp4")
 
-    fc = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto,format=yuv420p[v]"
-    sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4, "-c:v", "libvpx-vp9", "-i", ov_file, "-i", mix_wav, "-filter_complex", fc, "-map", "[v]", "-map", "2:a", "-frames:v", str(n_frames), "-shortest", "-c:v", "libx264", "-crf", "22", "-maxrate", "10M", "-bufsize", "20M", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", final_mp4])
+    # AMBIENT SOUND: Volume video asli 15%, VO 100%. Lalu digabung (amix).
+    fc = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto,format=yuv420p[v];[0:a]volume=0.15[bg_a];[2:a]volume=1.0[vo_a];[bg_a][vo_a]amix=inputs=2:normalize=0[a]"
+    
+    sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4, "-c:v", "libvpx-vp9", "-i", ov_file, "-i", mix_wav, "-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-frames:v", str(n_frames), "-shortest", "-c:v", "libx264", "-crf", "22", "-maxrate", "10M", "-bufsize", "20M", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", final_mp4])
 
     shutil.rmtree(shots_dir, ignore_errors=True)
     return final_mp4

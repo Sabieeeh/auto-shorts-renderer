@@ -110,11 +110,21 @@ def main():
         assert audio_files and trx_files, f"File vo/transkrip tidak ditemukan di {folder_name}"
 
         raw_text = open(trx_files[0], "rb").read().decode("utf-8-sig")
-        
-        vo_padat = tighten_vo(audio_files[0], work_dir)
-        vo_dur = probe(vo_padat)["dur"]
 
         # Tentukan mode SEBELUM import config/pipeline
+        all_txt = glob.glob(f"{proj_dir}/*.txt")
+        shotlist_files = sorted([
+            f for f in all_txt 
+            if "waktuvo" in os.path.basename(f).lower().replace(" ", "").replace("_", "").replace("-", "") 
+            or "shotlist" in os.path.basename(f).lower()
+        ])
+        
+        if shotlist_files:
+            vo_padat = audio_files[0]  # JANGAN POTONG JEDA untuk Dokumenter
+        else:
+            vo_padat = tighten_vo(audio_files[0], work_dir)
+            
+        vo_dur = probe(vo_padat)["dur"]
         force = _resolve_force_mode(project_note)
         if force:
             plan_mode = force
@@ -135,12 +145,7 @@ def main():
 
         words, units, unit_texts = align_whisper(vo_padat, clean_text, vo_dur, model_name=cfg.WHISPER_MODEL)
                 # ═══ DETEKSI SHOTLIST MODE (BARU) ═══
-        all_txt = glob.glob(f"{proj_dir}/*.txt")
-        shotlist_files = sorted([
-            f for f in all_txt 
-            if "waktuvo" in os.path.basename(f).lower().replace(" ", "").replace("_", "").replace("-", "") 
-            or "shotlist" in os.path.basename(f).lower()
-        ])
+        
         
         if shotlist_files:
             print("[main] Shotlist terdeteksi, beralih ke mode Dokumenter.")
