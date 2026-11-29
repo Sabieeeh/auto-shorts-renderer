@@ -215,21 +215,28 @@ def download_project_assets(service, folder_id: str, local_dir: str, include_med
     media_ext = (".mp4", ".mov", ".jpg", ".jpeg", ".png", ".webp")
     audio_ext = (".mp3", ".m4a", ".wav")
     meta_names = {"clip_labels.json", "auto_plan.json", "plan_state.json"}
+    
     for f in files:
         name = f["name"]
         low = name.lower()
-        is_shotlist = low.startswith("waktuvob") or low.startswith("shotlist")
+        
+        # INI DIA KUNCINYA: Membersihkan spasi dan tanda hubung
+        clean_name = low.replace(" ", "").replace("_", "").replace("-", "")
+        is_shotlist = "waktuvo" in clean_name or "shotlist" in clean_name
+        
         if any(ex in low for ex in ("output_", "short_", "long_")):
-                continue
+            continue
+            
         is_meta = low in meta_names or low.startswith("transkrip")
         is_audio = low.endswith(audio_ext)
         is_media = low.endswith(media_ext)
             
         if is_meta or is_audio or is_shotlist or (include_media and is_media):
-                dest = os.path.join(local_dir, name)
-                print(f"[Drive] Mengunduh {name} ...")
-                download_file(service, f["id"], dest)
-                downloaded.append(name)
+            dest = os.path.join(local_dir, name)
+            print(f"[Drive] Mengunduh {name} ...")
+            download_file(service, f["id"], dest)
+            downloaded.append(name)
+            
     return {"all_remote": files, "downloaded": downloaded}
 
 

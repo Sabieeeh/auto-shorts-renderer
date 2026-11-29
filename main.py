@@ -135,10 +135,12 @@ def main():
 
         words, units, unit_texts = align_whisper(vo_padat, clean_text, vo_dur, model_name=cfg.WHISPER_MODEL)
                 # ═══ DETEKSI SHOTLIST MODE (BARU) ═══
-        shotlist_files = sorted(
-            glob.glob(f"{proj_dir}/WaktuVOB*.txt") +
-            glob.glob(f"{proj_dir}/shotlist*.txt")
-        )
+        all_txt = glob.glob(f"{proj_dir}/*.txt")
+        shotlist_files = sorted([
+            f for f in all_txt 
+            if "waktuvo" in os.path.basename(f).lower().replace(" ", "").replace("_", "").replace("-", "") 
+            or "shotlist" in os.path.basename(f).lower()
+        ])
         
         if shotlist_files:
             print("[main] Shotlist terdeteksi, beralih ke mode Dokumenter.")
