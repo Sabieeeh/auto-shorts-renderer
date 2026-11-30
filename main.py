@@ -207,7 +207,11 @@ def main():
         clip_hints = run_auto_broll(client, clips, unit_texts, words, proj_dir, model=model, scenes=plan.get("scenes"))
 
         scene_pairs_path = os.path.join(proj_dir, "scene_pairs.json")
-        scene_pairs = json.load(open(scene_pairs_path, encoding="utf-8")) if os.path.exists(scene_pairs_path) else []
+        try:
+            scene_pairs = json.load(open(scene_pairs_path, encoding="utf-8")) if os.path.exists(scene_pairs_path) else []
+        except Exception as e:
+            print(f"(!) Gagal membaca scene_pairs.json: {e}")
+            scene_pairs = []
 
         labels_path = os.path.join(proj_dir, "clip_labels.json")
         if os.path.exists(labels_path):
