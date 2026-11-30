@@ -28,6 +28,12 @@ def download_pixabay_video(query: str, output_dir: str, per_page: int = 1) -> li
     query = query.strip()
     if not query:
         return []
+        
+    # Membersihkan query: hilangkan tanda baca, ambil maksimal 2 kata pertama
+    import re
+    clean_query = re.sub(r'[^\w\s]', '', query) # Hapus koma/tanda baca
+    query = " ".join(clean_query.split()[:2])  # Ambil 2 kata pertama saja
+    print(f"[Pixabay] Query dibersihkan menjadi: '{query}'")
 
     cache = _load_cache()
     now = time.time()
