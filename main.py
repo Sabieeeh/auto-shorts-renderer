@@ -193,15 +193,18 @@ def main():
         client = _ensure_anthropic_client()
         
         plan = run_auto_director(client, clean_text, cfg.DEFAULT_STYLE_NOTE, project_note, model=model, parsed_tags=parsed_tags)
-                # ═══ PIXABAY AUTO-BROLL ═══
-        if not shotlist_files:  # Hanya jalankan jika bukan mode shotlist
+                        # ═══ PIXABAY AUTO-BROLL ═══
+        if not shotlist_files:
             from pixabay_helper import download_pixabay_video
             keywords = plan.get("keywords", [])
             print(f"[main] Mencari B-roll Pixabay untuk {len(keywords[:4])} kata kunci...")
-            
-            for kw in keywords[:4]:  # Batasi 4 kata kunci agar tidak terlalu lama
+
+            for kw in keywords[:4]:
                 print(f"[main] Mengunduh footage untuk: {kw}")
-                download_pixabay_video(kw, proj_dir, per_page=1)
+                paths = download_pixabay_video(kw, proj_dir, per_page=1)
+                for p in paths:
+                    # Wajib diunggah ke Drive, kalau tidak hilang saat job render
+                    upload_or_update_file(drive, folder_id, p, os.path.basename(p), "video/mp4")
         # ═════════════════════════
         clips = scan_local_clips(proj_dir, work_dir, extract_frames=True)
         clip_hints = run_auto_broll(client, clips, unit_texts, words, proj_dir, model=model, scenes=plan.get("scenes"))

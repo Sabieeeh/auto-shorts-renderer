@@ -224,7 +224,7 @@ def download_project_assets(service, folder_id: str, local_dir: str, include_med
         clean_name = low.replace(" ", "").replace("_", "").replace("-", "")
         is_shotlist = "waktuvo" in clean_name or "shotlist" in clean_name
         
-        if any(ex in low for ex in ("output_", "short_", "long_")):
+        if low.startswith(("output_", "short_", "long_")):
             continue
             
         is_meta = low in meta_names or low.startswith("transkrip")
