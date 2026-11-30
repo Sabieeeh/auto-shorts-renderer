@@ -25,25 +25,25 @@ def download_pixabay_video(query: str, output_dir: str, per_page: int = 1) -> li
         print("[Pixabay] API key tidak ditemukan. Lewati.")
         return []
 
-        query = query.strip()
+    query = query.strip()
     if not query:
         return []
 
-    # Pixabay API: per_page WAJIB 3-200. Kita izinkan caller minta 1,
-    # tapi clamp nilai ke API dan slice hasil di sisi klien.
+    # Pixabay API: per_page WAJIB 3-200. Caller boleh minta 1,
+    # tapi kita clamp ke API dan slice hasilnya di sisi klien.
     requested = max(1, int(per_page))
     api_per_page = max(3, min(200, requested))
 
     # Membersihkan query: hilangkan tanda baca, ambil maksimal 2 kata pertama
     import re
-    clean_query = re.sub(r'[^\w\s]', '', query) # Hapus koma/tanda baca
-    query = " ".join(clean_query.split()[:2])  # Ambil 2 kata pertama saja
+    clean_query = re.sub(r'[^\w\s]', '', query)
+    query = " ".join(clean_query.split()[:2])
     print(f"[Pixabay] Query dibersihkan menjadi: '{query}'")
 
     cache = _load_cache()
     now = time.time()
     cache_key = query.lower()
-    
+
     # Cek cache (berlaku 24 jam = 86400 detik)
     if cache_key in cache and (now - cache[cache_key]["time"]) < 86400:
         print(f"[Pixabay] Menggunakan cache untuk '{query}'")
@@ -54,7 +54,7 @@ def download_pixabay_video(query: str, output_dir: str, per_page: int = 1) -> li
         "key": PIXABAY_API_KEY,
         "q": query,
         "lang": "id",
-        "per_page": api_per_page,   # ← 3..200, sesuai batas API
+        "per_page": api_per_page,
         "min_width": 1280,
         "safesearch": "true",
         "order": "popular",
@@ -64,13 +64,13 @@ def download_pixabay_video(query: str, output_dir: str, per_page: int = 1) -> li
         resp = requests.get(url, params=params, timeout=30)
         resp.raise_for_status()
         data = resp.json()
-        time.sleep(1.0) # Jeda aman antar request
+        time.sleep(1.0)
     except requests.RequestException as e:
         print(f"[Pixabay] Gagal mencari video untuk '{query}': {e}")
         return []
 
-        downloaded_paths = []
-    hits = data.get("hits", [])[:requested]   # ← batasi di klien
+    downloaded_paths = []                       # ← baris ini WAJIB ada di sini
+    hits = data.get("hits", [])[:requested]     # ← batasi di klien
     if not hits:
         print(f"[Pixabay] Tidak ada hasil untuk '{query}'.")
         cache[cache_key] = {"time": now, "paths": []}
@@ -111,5 +111,5 @@ def download_pixabay_video(query: str, output_dir: str, per_page: int = 1) -> li
     # Simpan ke cache
     cache[cache_key] = {"time": now, "paths": downloaded_paths}
     _save_cache(cache)
-    
+
     return downloaded_paths
