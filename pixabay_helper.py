@@ -25,10 +25,15 @@ def download_pixabay_video(query: str, output_dir: str, per_page: int = 1) -> li
         print("[Pixabay] API key tidak ditemukan. Lewati.")
         return []
 
-    query = query.strip()
+        query = query.strip()
     if not query:
         return []
-        
+
+    # Pixabay API: per_page WAJIB 3-200. Kita izinkan caller minta 1,
+    # tapi clamp nilai ke API dan slice hasil di sisi klien.
+    requested = max(1, int(per_page))
+    api_per_page = max(3, min(200, requested))
+
     # Membersihkan query: hilangkan tanda baca, ambil maksimal 2 kata pertama
     import re
     clean_query = re.sub(r'[^\w\s]', '', query) # Hapus koma/tanda baca
@@ -49,7 +54,7 @@ def download_pixabay_video(query: str, output_dir: str, per_page: int = 1) -> li
         "key": PIXABAY_API_KEY,
         "q": query,
         "lang": "id",
-        "per_page": per_page,
+        "per_page": api_per_page,   # ← 3..200, sesuai batas API
         "min_width": 1280,
         "safesearch": "true",
         "order": "popular",
@@ -64,8 +69,8 @@ def download_pixabay_video(query: str, output_dir: str, per_page: int = 1) -> li
         print(f"[Pixabay] Gagal mencari video untuk '{query}': {e}")
         return []
 
-    downloaded_paths = []
-    hits = data.get("hits", [])
+        downloaded_paths = []
+    hits = data.get("hits", [])[:requested]   # ← batasi di klien
     if not hits:
         print(f"[Pixabay] Tidak ada hasil untuk '{query}'.")
         cache[cache_key] = {"time": now, "paths": []}
