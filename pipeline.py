@@ -767,7 +767,7 @@ def run_auto_broll(
     )
 
     try:
-        if use_api:
+        if use_api and klip_list:
             # ── PROMPT MATCHING BROLL CLAUDE ──
             match_prompt = f"""Kamu adalah asisten editor dokumenter. Pasangkan SETIAP kalimat narasi dengan 1 klip video/gambar yang PALING MEMBUKTIKAN isi kalimat tersebut.
 
