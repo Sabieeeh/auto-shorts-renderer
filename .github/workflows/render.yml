@@ -33,17 +33,6 @@
 #   GDRIVE_CLIENT_SECRET     : OAuth Drive
 #   GDRIVE_REFRESH_TOKEN     : OAuth Drive
 #   GDRIVE_SERVICE_ACCOUNT_JSON : (alternatif OAuth) JSON service account
-    GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
-    GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
-    GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
-    GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
-    PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-    INPUT_FOLDER_NAME: ${{ github.event.inputs.folder_name }}
-    INPUT_MODE: ${{ github.event.inputs.mode }}
-    INPUT_THEME: ${{ github.event.inputs.theme }}
-    INPUT_NOTE: ${{ github.event.inputs.note }}
-    INPUT_EDIT_CMD: ${{ github.event.inputs.edit_cmd }}
-    INPUT_CHAT_ID: ${{ github.event.inputs.chat_id }}
 #
 #   OPSIONAL (tidak dibaca secara default — offline planner v2):
 #   ANTHROPIC_API_KEY        : hanya dipakai jika USE_API=1
@@ -217,6 +206,8 @@ jobs:
           GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          # ── TAMBAHAN PIXABAY ───────────────────────────────────────
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           # ── Input dari Cloudflare Worker ───────────────────────────
           INPUT_FOLDER_NAME: ${{ github.event.inputs.folder_name }}
           INPUT_MODE: ${{ github.event.inputs.mode }}
