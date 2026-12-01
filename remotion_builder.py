@@ -1,19 +1,8 @@
 """
-remotion_builder.py — Generator project Remotion untuk overlay AE-grade.
-═══════════════════════════════════════════════════════════════════════════
-PERUBAHAN v2.1 (Batch A fix):
-  - RotoTypo fallback ke KineticTypo jika rotoSrc tidak ada ATAU _rotoDisabled
-    → CEGAH layar hitam saat rembg gagal
-  - Garis aksen KineticTypo pakai transform:scaleX (bukan width berubah)
-    → CEGAH bergerigi
-  - HighlightedSentence skip BrushMark jika kata kunci panjang (>10 char)
-    atau posisi > 70% (dekat tepi wrap) → CEGAH blok kuning terpotong
-  - MotionStage exit lebih halus (14 frame bukan 8)
-  - CameraBeat exit fade eksplisit 8 frame sebelum dur habis
-  - KineticTypo dengan _is_cta: posisi naik + font lebih kecil (hindari subtitle)
-  - Overlay root: filter captions yang overlap dengan heavy overlays
-    → CEGAH judul besar + subtitle tampil bersamaan
-═══════════════════════════════════════════════════════════════════════════
+remotion_builder.py — Generator project Remotion untuk overlay AE-grade (v2.4 Editorial).
+- Tanpa pemotongan kata (.slice(0, 3) dihapus) + auto-scale font agar tetap 100% di safe zone
+- Tipografi editorial modern kontras tinggi (alas gelap + aksen tajam, tanpa italic bertabrakan)
+- Animasi masuk cepat (<= 0.45 detik) sehingga seluruh baris Hook & CTA terbaca tuntas
 """
 
 import os
@@ -66,21 +55,18 @@ export const Root: React.FC = () => {{
 _OVERLAY_TSX = r"""import React, {createContext, useContext, useMemo} from "react";
 import {
   AbsoluteFill, Sequence, OffthreadVideo, useCurrentFrame, useVideoConfig, spring, interpolate,
-  Easing, random, staticFile,
+  Easing, staticFile,
 } from "remotion";
 import {CameraMotionBlur} from "@remotion/motion-blur";
 import {evolvePath} from "@remotion/paths";
 import {loadFont as loadMontserrat} from "@remotion/google-fonts/Montserrat";
 import {loadFont as loadOswald} from "@remotion/google-fonts/Oswald";
-import {loadFont as loadPlayfair} from "@remotion/google-fonts/PlayfairDisplay";
 
-const mont: any = loadMontserrat("normal", {weights: ["600", "800"], subsets: ["latin"]});
+const mont: any = loadMontserrat("normal", {weights: ["600", "700", "800"], subsets: ["latin"]});
 const osw: any = loadOswald("normal", {weights: ["700"], subsets: ["latin"]});
-const play: any = loadPlayfair("italic", {weights: ["700"], subsets: ["latin"]});
 
 const F_DISPLAY = `${mont.fontFamily}, 'DejaVu Sans', Verdana, sans-serif`;
 const F_COND = `${osw.fontFamily}, 'DejaVu Sans Condensed', 'DejaVu Sans', sans-serif`;
-const F_SERIF = `${play.fontFamily}, 'DejaVu Serif', Georgia, serif`;
 
 const DEFAULT_C = {
   green: "#1F3D2B", dark: "#162E20", cream: "#F2E8D5",
@@ -91,21 +77,22 @@ const useC = () => useContext(ThemeCtx);
 const CfgCtx = createContext<any>({glass: null});
 
 const clamp: any = {extrapolateLeft: "clamp", extrapolateRight: "clamp"};
-const SPR_SNAP = {damping: 15, stiffness: 260, mass: 0.65};
-const SPR_FLOAT = {damping: 14, stiffness: 140, mass: 0.85};
+const SPR_SNAP = {damping: 18, stiffness: 320, mass: 0.5};
+const SPR_FLOAT = {damping: 16, stiffness: 210, mass: 0.65};
 const up = (s: any) => String(s || "").toUpperCase();
 
+// Safe zone: di atas subtitle (y=1470) dan di bawah top bar (y=270)
 const ZONE = (isLand: boolean) => ({
-  top: isLand ? 90 : 280,
-  bottom: isLand ? 810 : 1140,
+  top: isLand ? 90 : 270,
+  bottom: isLand ? 810 : 1150,
   sub: isLand ? 996 : 1470,
 });
 const zoneMid = (isLand: boolean) => (ZONE(isLand).top + ZONE(isLand).bottom) / 2;
 
-const SUB_SHADOW = "0 1px 2px rgba(0,0,0,0.65), 0 3px 12px rgba(0,0,0,0.45)";
+const SUB_SHADOW = "0 2px 4px rgba(0,0,0,0.85), 0 4px 14px rgba(0,0,0,0.65)";
 
 const fitSize = (txt: string, max: number, width: number) =>
-  Math.max(26, Math.min(max, width / (Math.max(txt.length, 1) * 0.74)));
+  Math.max(28, Math.min(max, width / (Math.max(txt.length, 1) * 0.64)));
 
 const keyWord = (text: string): string => {
   const ws = String(text || "").split(/\s+/).filter(Boolean);
@@ -118,7 +105,8 @@ const keyWord = (text: string): string => {
   return best;
 };
 
-const wrapLines = (rawLines: string[], maxChars = 18): string[] => {
+// Bungkus baris secara utuh TANPA memotong kata terakhir
+const wrapLines = (rawLines: string[], maxChars = 19): string[] => {
   const out: string[] = [];
   for (const raw0 of rawLines) {
     const s0 = String(raw0 || "");
@@ -133,16 +121,16 @@ const wrapLines = (rawLines: string[], maxChars = 18): string[] => {
     }
     flush();
   }
-  return out.slice(0, 3);
+  return out;
 };
 
-// FIX v2.1: exit lebih halus (14 frame bukan 8) supaya tidak "hilang mendadak"
 const MotionStage: React.FC<any> = ({dur, children, driftDir = -1}) => {
   const f = useCurrentFrame();
-  const outP = interpolate(f, [dur - 14, dur], [0, 1], {...clamp, easing: Easing.in(Easing.cubic)});
+  const outStart = Math.max(1, dur - 10);
+  const outP = interpolate(f, [outStart, dur], [0, 1], {...clamp, easing: Easing.in(Easing.cubic)});
   const opacity = 1 - outP;
-  const scale = 1 - outP * 0.06;
-  const ty = outP * 22 * driftDir;
+  const scale = 1 - outP * 0.04;
+  const ty = outP * 16 * driftDir;
   return (
     <AbsoluteFill style={{
       opacity,
@@ -154,16 +142,15 @@ const MotionStage: React.FC<any> = ({dur, children, driftDir = -1}) => {
   );
 };
 
-const WipeReveal: React.FC<any> = ({delay = 0, children, style = {}, angle = 2}) => {
+const WipeReveal: React.FC<any> = ({delay = 0, children, style = {}}) => {
   const f = useCurrentFrame();
   const {fps} = useVideoConfig();
   const p = Math.min(1, Math.max(0, spring({frame: f - delay, fps, config: SPR_SNAP})));
-  const skew = (1 - p) * angle;
   return (
-    <div style={{overflow: "hidden", padding: "0.14em 0", margin: "-0.14em 0", ...style}}>
+    <div style={{overflow: "hidden", padding: "0.08em 0", margin: "-0.08em 0", ...style}}>
       <div style={{
-        transform: `translateY(${(1 - p) * 108}%) skewY(${skew}deg)`,
-        opacity: Math.min(1, p * 1.8),
+        transform: `translateY(${(1 - p) * 90}%)`,
+        opacity: Math.min(1, p * 2.2),
       }}>
         {children}
       </div>
@@ -173,27 +160,26 @@ const WipeReveal: React.FC<any> = ({delay = 0, children, style = {}, angle = 2})
 
 const BrushMark: React.FC<any> = ({delay = 0, color, children}) => {
   const f = useCurrentFrame();
-  const w = interpolate(f, [delay, delay + 11], [0, 1], {...clamp, easing: Easing.out(Easing.exp)});
+  const w = interpolate(f, [delay, delay + 8], [0, 1], {...clamp, easing: Easing.out(Easing.exp)});
   return (
-    <span style={{position: "relative", display: "inline-block", padding: "0 0.24em"}}>
+    <span style={{position: "relative", display: "inline-block", padding: "2px 14px", margin: "0 2px"}}>
       <span style={{
-        position: "absolute", left: -2, right: -2, top: "8%", bottom: "4%",
-        background: color, borderRadius: 6,
-        transformOrigin: "0 50%", transform: `scaleX(${w}) skewX(-8deg)`,
-        boxShadow: "0 4px 18px rgba(0,0,0,0.35)",
+        position: "absolute", inset: 0,
+        background: color, borderRadius: 8,
+        transformOrigin: "0 50%", transform: `scaleX(${w})`,
+        boxShadow: "0 4px 16px rgba(0,0,0,0.4)",
       }} />
       <span style={{position: "relative"}}>{children}</span>
     </span>
   );
 };
 
-// FIX v2.1: skip BrushMark kalau kata kunci terlalu panjang atau dekat tepi
-const HighlightedSentence: React.FC<any> = ({text, delay = 6, color, ink}) => {
+const HighlightedSentence: React.FC<any> = ({text, delay = 4, color, ink}) => {
   const key = keyWord(text);
   const idx = key ? text.lastIndexOf(key) : -1;
   const posRatio = idx >= 0 ? idx / Math.max(text.length, 1) : 1;
-  const tooLong = key.length > 10;
-  const nearEdge = posRatio > 0.7 || posRatio < 0.05;
+  const tooLong = key.length > 11;
+  const nearEdge = posRatio > 0.72 || posRatio < 0.05;
   if (idx < 0 || text.trim().split(/\s+/).length < 2 || tooLong || nearEdge) {
     return <>{text}</>;
   }
@@ -201,7 +187,7 @@ const HighlightedSentence: React.FC<any> = ({text, delay = 6, color, ink}) => {
     <>
       {text.slice(0, idx)}
       <BrushMark delay={delay} color={color}>
-        <span style={{color: ink, WebkitTextStroke: "0px transparent"} as any}>{key}</span>
+        <span style={{color: ink}}>{key}</span>
       </BrushMark>
       {text.slice(idx + key.length)}
     </>
@@ -210,15 +196,14 @@ const HighlightedSentence: React.FC<any> = ({text, delay = 6, color, ink}) => {
 
 const CameraRig: React.FC<{children: React.ReactNode}> = ({children}) => {
   const f = useCurrentFrame();
-  const panX = Math.sin(f * 0.035) * 6;
-  const panY = Math.cos(f * 0.028) * 5;
-  const rot = Math.sin(f * 0.022) * 0.35;
-  const zoom = 1.01 + Math.sin(f * 0.03) * 0.008;
+  const panX = Math.sin(f * 0.03) * 4;
+  const panY = Math.cos(f * 0.025) * 4;
+  const zoom = 1.006 + Math.sin(f * 0.025) * 0.005;
   return (
     <div style={{
       position: "absolute",
       inset: 0,
-      transform: `translate3d(${panX}px, ${panY}px, 0) rotate(${rot}deg) scale(${zoom})`,
+      transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoom})`,
       transformOrigin: "center center",
     }}>
       {children}
@@ -250,43 +235,48 @@ const PathCallout: React.FC<{d?: string; color?: string; startFrame?: number}> =
   );
 };
 
-// ── ROTO_TYPO (dengan fallback) ──────────────────────────────────────────
+// ── ROTO_TYPO (subjek di depan teks) ─────────────────────────────────────
 const RotoTypo: React.FC<any> = ({o, dur}) => {
   const C = useC();
   const f = useCurrentFrame();
   const {fps, width, height} = useVideoConfig();
   const isLand = width > height;
   const rawLines = Array.isArray(o.lines) && o.lines.length ? o.lines : [o.text || "SOROTAN"];
-  const lines = wrapLines(rawLines, isLand ? 18 : 11);
-  const bgDim = interpolate(f, [0, 8], [0, 1], clamp);
-  const pulse = 1 + Math.sin(f * 0.08) * 0.015;
-  const boxH = isLand ? 560 : 760;
+  const lines = wrapLines(rawLines, isLand ? 18 : 13);
+  const bgDim = interpolate(f, [0, 6], [0, 1], clamp);
+  const boxH = isLand ? 540 : 720;
   const boxTop = Math.round(zoneMid(isLand) - boxH / 2);
+  const longestLen = Math.max(...lines.map((l) => l.replace(/^\*/, "").length), 4);
+  const fontSize = Math.max(
+    54,
+    Math.min(
+      isLand ? 148 : 156,
+      (isLand ? 1500 : 880) / (longestLen * 0.56),
+      (boxH - 60) / (Math.max(lines.length, 1) * 1.08)
+    )
+  );
 
   return (
     <MotionStage dur={dur}>
       <div style={{
-        position: "absolute", inset: 0, opacity: bgDim * 0.65,
-        backgroundImage: "radial-gradient(rgba(255,255,255,0.14) 1.5px, transparent 1.5px)",
-        backgroundSize: "26px 26px",
+        position: "absolute", inset: 0, opacity: bgDim * 0.5,
+        background: "radial-gradient(circle at center, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.15) 75%)",
       }} />
       <div style={{
-        position: "absolute", left: 40, right: 40, top: boxTop, height: boxH,
+        position: "absolute", left: 48, right: 48, top: boxTop, height: boxH,
         display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-        transform: `scale(${pulse})`,
       }}>
         {lines.map((raw, i) => {
           const l = raw.replace(/^\*/, "");
           const isAccent = raw.startsWith("*") || i === lines.length - 1;
-          const p = Math.min(1, Math.max(0, spring({frame: f - i * 4, fps, config: SPR_SNAP})));
+          const p = Math.min(1, Math.max(0, spring({frame: f - i * 3, fps, config: SPR_SNAP})));
           return (
             <div key={i} style={{
               fontFamily: F_COND, fontWeight: 700,
-              fontSize: isLand ? 156 : 168, lineHeight: 0.96, letterSpacing: 2,
+              fontSize, lineHeight: 0.98, letterSpacing: 2,
               color: isAccent ? C.orange : C.cream,
-              WebkitTextStroke: `6px ${C.black}`, paintOrder: "stroke fill",
-              textShadow: "0 12px 40px rgba(0,0,0,0.9)",
-              transform: `translateY(${(1 - p) * 70}px) scale(${0.92 + p * 0.08})`,
+              textShadow: "0 10px 32px rgba(0,0,0,0.95), 0 2px 6px rgba(0,0,0,0.9)",
+              transform: `translateY(${(1 - p) * 50}px) scale(${0.94 + p * 0.06})`,
               opacity: p,
               textAlign: "center",
             }}>
@@ -305,7 +295,7 @@ const RotoTypo: React.FC<any> = ({o, dur}) => {
   );
 };
 
-// ── KINETIC_TYPO (dengan fix garis aksen + CTA) ──────────────────────────
+// ── KINETIC_TYPO (Editorial Modern — kontras tinggi, utuh di safe zone) ──
 const KineticTypo: React.FC<any> = ({o, dur}) => {
   const C = useC();
   const f = useCurrentFrame();
@@ -314,90 +304,104 @@ const KineticTypo: React.FC<any> = ({o, dur}) => {
   const rawLines = Array.isArray(o.lines) && o.lines.length
     ? o.lines
     : [o.text || o.value || "SOROTAN UTAMA"];
-  const lines = wrapLines(rawLines, isLand ? 26 : 16);
+  const lines = wrapLines(rawLines, isLand ? 28 : 19);
   const kicker = up(o.kicker || o.badge || "");
   const starIdx = lines.findIndex((l) => l.startsWith("*"));
   const accentIdx = starIdx >= 0 ? starIdx : (lines.length > 1 ? lines.length - 1 : -1);
   const isCTA = !!o._is_cta;
 
-  const driftX = interpolate(f, [0, dur], [-14, 14], clamp);
+  const entry = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_SNAP})));
   const lineGrow = Math.min(1, Math.max(0, spring({frame: f - 2, fps, config: SPR_SNAP})));
-  const bgDim = interpolate(f, [0, 8], [0, 1], clamp);
 
-  // FIX v2.1: CTA lebih kecil + naik supaya tidak tabrak subtitle
-  const boxH = isLand ? 520 : (isCTA ? 460 : 680);
+  // Safe zone vertikal: CTA agak naik agar tidak bertabrakan dengan subtitle
+  const boxH = isLand ? 480 : (isCTA ? 460 : 620);
   const boxTop = Math.round(
-    (isCTA ? (zoneMid(isLand) - 140) : zoneMid(isLand)) - boxH / 2
+    (isCTA ? (zoneMid(isLand) - 120) : zoneMid(isLand)) - boxH / 2
   );
-  const maxW = isLand ? 1520 : (isCTA ? 720 : 880);
+  const maxW = isLand ? 1440 : (isCTA ? 780 : 840);
+  const longestLen = Math.max(...lines.map((l) => l.replace(/^\*/, "").length), 4);
+  const maxFont = isLand ? 84 : (isCTA ? 68 : 82);
+  const size = Math.max(
+    36,
+    Math.min(
+      maxFont,
+      maxW / (longestLen * 0.62),
+      (boxH - 150) / (Math.max(lines.length, 1) * 1.35)
+    )
+  );
 
   return (
     <MotionStage dur={dur}>
       <div style={{
-        position: "absolute", left: 0, right: 0, top: boxTop - 40, height: boxH + 80, opacity: bgDim,
-        background: "radial-gradient(ellipse at center, rgba(6,10,8,0.68) 0%, rgba(6,10,8,0) 74%)",
-      }} />
-
-      <div style={{
-        position: "absolute", left: 60, right: 60, top: boxTop, height: boxH,
+        position: "absolute", left: 64, right: 64, top: boxTop, height: boxH,
         display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
       }}>
-        {kicker ? (
-          <WipeReveal delay={0} style={{marginBottom: 14}}>
-            <div style={{
-              fontFamily: F_COND, fontWeight: 700, fontSize: isLand ? 26 : 28,
-              letterSpacing: 6, color: C.orange,
-              transform: `translateX(${-driftX * 0.6}px)`,
-              textShadow: "0 2px 12px rgba(0,0,0,0.8)",
-            }}>
-              {kicker}
-            </div>
-          </WipeReveal>
-        ) : null}
-
-        {lines.map((raw, i) => {
-          const l = raw.replace(/^\*/, "");
-          const accent = i === accentIdx;
-          const size = accent
-            ? Math.min(isLand ? 96 : (isCTA ? 88 : 108), Math.max(46, maxW / (Math.max(l.length, 4) * 0.58)))
-            : Math.min(isLand ? 102 : (isCTA ? 96 : 114), Math.max(46, maxW / (Math.max(l.length, 4) * 0.76)));
-          const paraDir = i % 2 === 0 ? 1 : -1;
-          return (
-            <WipeReveal key={i} delay={3 + i * 4} angle={paraDir * 2.5} style={{textAlign: "center", maxWidth: width - 120}}>
+        {/* Kartu editorial gelap kontras tinggi agar teks selalu terbaca di atas video apa pun */}
+        <div style={{
+          padding: isLand ? "36px 56px" : "34px 36px",
+          borderRadius: 24,
+          background: "linear-gradient(160deg, rgba(12,16,14,0.86) 0%, rgba(18,22,20,0.92) 100%)",
+          border: "1.5px solid rgba(255,255,255,0.16)",
+          boxShadow: "0 24px 60px rgba(0,0,0,0.68)",
+          display: "flex", flexDirection: "column", alignItems: "center",
+          maxWidth: isLand ? 1540 : 920,
+          transform: `translateY(${(1 - entry) * 28}px) scale(${0.95 + entry * 0.05})`,
+          opacity: Math.min(1, entry * 2),
+        }}>
+          {kicker ? (
+            <WipeReveal delay={0} style={{marginBottom: 16}}>
               <div style={{
-                fontFamily: accent ? F_SERIF : F_DISPLAY,
-                fontStyle: accent ? "italic" : "normal",
-                fontWeight: accent ? 700 : 800,
-                fontSize: size,
-                lineHeight: 1.14,
-                color: accent ? C.black : C.cream,
-                letterSpacing: accent ? 0 : 1.5,
-                WebkitTextStroke: accent ? "0px transparent" : `8px ${C.black}`,
-                paintOrder: "stroke fill",
-                textShadow: accent ? "none" : "0 10px 34px rgba(0,0,0,0.9)",
-                transform: `translateX(${driftX * paraDir * 0.45}px)`,
-                padding: "2px 0",
-              } as any}>
-                {accent ? (
-                  <BrushMark delay={6 + i * 4} color={C.orange}>{l}</BrushMark>
-                ) : lines.length === 1 ? (
-                  <HighlightedSentence text={l} delay={7} color={C.orange} ink={C.black} />
-                ) : l}
+                fontFamily: F_COND, fontWeight: 700, fontSize: isLand ? 24 : 25,
+                letterSpacing: 4, color: C.black, background: C.orange,
+                padding: "5px 18px", borderRadius: 999,
+              }}>
+                {kicker}
               </div>
             </WipeReveal>
-          );
-        })}
+          ) : null}
 
-        {/* FIX v2.1: garis aksen pakai scaleX (bukan width) supaya tidak bergerigi */}
-        <div style={{
-          marginTop: 24, height: 5, borderRadius: 3,
-          width: isLand ? 680 : 480,
-          transform: `scaleX(${lineGrow})`,
-          transformOrigin: "center center",
-          background: `linear-gradient(90deg, transparent 0%, ${C.orange} 30%, ${C.cream} 50%, ${C.orange} 70%, transparent 100%)`,
-          boxShadow: `0 0 18px ${C.orange}`,
-          willChange: "transform",
-        }} />
+          <div style={{display: "flex", flexDirection: "column", alignItems: "center", gap: 10}}>
+            {lines.map((raw, i) => {
+              const l = raw.replace(/^\*/, "");
+              const accent = i === accentIdx;
+              return (
+                <WipeReveal key={i} delay={2 + i * 3} style={{textAlign: "center"}}>
+                  {accent ? (
+                    <div style={{
+                      fontFamily: F_DISPLAY, fontWeight: 800,
+                      fontSize: size * 0.92, lineHeight: 1.15,
+                      color: C.black, letterSpacing: 1,
+                      background: C.orange,
+                      padding: "8px 24px", borderRadius: 12,
+                      boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
+                    }}>
+                      {l}
+                    </div>
+                  ) : (
+                    <div style={{
+                      fontFamily: F_DISPLAY, fontWeight: 800,
+                      fontSize: size, lineHeight: 1.16,
+                      color: C.cream, letterSpacing: 1,
+                      textShadow: "0 3px 12px rgba(0,0,0,0.5)",
+                    }}>
+                      {lines.length === 1 ? (
+                        <HighlightedSentence text={l} delay={4} color={C.orange} ink={C.black} />
+                      ) : l}
+                    </div>
+                  )}
+                </WipeReveal>
+              );
+            })}
+          </div>
+
+          <div style={{
+            marginTop: 20, height: 4, borderRadius: 2,
+            width: isLand ? 420 : 280,
+            transform: `scaleX(${lineGrow})`,
+            transformOrigin: "center center",
+            background: `linear-gradient(90deg, transparent 0%, ${C.orange} 50%, transparent 100%)`,
+          }} />
+        </div>
       </div>
     </MotionStage>
   );
@@ -408,41 +412,40 @@ const MarkerQuote: React.FC<any> = ({o, dur}) => {
   const f = useCurrentFrame();
   const {fps, width, height} = useVideoConfig();
   const isLand = width > height;
-  const Z = ZONE(isLand);
 
   const rawText = up(o.text || (Array.isArray(o.lines) ? o.lines.join(" ") : "") || o.label || "");
   const badge = up(o.badge || o.kicker || "FAKTA LAPANGAN");
-  const lines = wrapLines([rawText], isLand ? 34 : 20).map((l) => l.replace(/^\*/, ""));
+  const lines = wrapLines([rawText], isLand ? 36 : 22).map((l) => l.replace(/^\*/, ""));
   const longest = lines.reduce((a, b) => (a.length >= b.length ? a : b), "");
-  const fs = fitSize(longest, isLand ? 52 : 56, isLand ? 1320 : 860);
-  const lh = Math.round(fs * 1.24);
+  const fs = fitSize(longest, isLand ? 48 : 48, isLand ? 1280 : 780);
+  const lh = Math.round(fs * 1.26);
 
   const barGrow = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_SNAP})));
-  const floatY = Math.sin(f * 0.08) * 5;
-  const blockH = 44 + lines.length * lh + 20;
-  const topY = Math.round(zoneMid(isLand) - blockH / 2 + floatY);
+  const blockH = 56 + lines.length * lh + 24;
+  const topY = Math.round(zoneMid(isLand) - blockH / 2);
   const leftX = isLand ? 220 : 76;
 
   return (
     <MotionStage dur={dur}>
       <div style={{
-        position: "absolute", left: leftX - 30, right: isLand ? 220 : 60, top: topY - 30, height: blockH + 60,
-        background: "linear-gradient(90deg, rgba(6,10,8,0.72) 0%, rgba(6,10,8,0.35) 75%, rgba(6,10,8,0) 100%)",
-        borderRadius: 24,
+        position: "absolute", left: leftX - 24, right: isLand ? 220 : 76, top: topY - 24, height: blockH + 48,
+        background: "linear-gradient(135deg, rgba(12,16,14,0.88) 0%, rgba(18,22,20,0.78) 100%)",
+        border: "1.5px solid rgba(255,255,255,0.14)",
+        borderRadius: 20,
+        boxShadow: "0 20px 50px rgba(0,0,0,0.6)",
       }} />
 
-      <div style={{position: "absolute", left: leftX, right: isLand ? 240 : 76, top: topY}}>
+      <div style={{position: "absolute", left: leftX, right: isLand ? 240 : 92, top: topY}}>
         <div style={{
-          position: "absolute", left: 0, top: 0, width: 8, borderRadius: 4,
+          position: "absolute", left: 0, top: 0, width: 7, borderRadius: 4,
           height: blockH * barGrow,
-          background: `linear-gradient(180deg, ${C.orange} 0%, ${C.cream} 100%)`,
-          boxShadow: `0 0 22px ${C.orange}`,
+          background: C.orange,
         }} />
 
-        <div style={{paddingLeft: 32}}>
-          <WipeReveal delay={2}>
+        <div style={{paddingLeft: 28}}>
+          <WipeReveal delay={1}>
             <div style={{
-              fontFamily: F_COND, fontWeight: 700, fontSize: 24, letterSpacing: 5,
+              fontFamily: F_COND, fontWeight: 700, fontSize: 22, letterSpacing: 4,
               color: C.orange, marginBottom: 10,
             }}>
               {badge}
@@ -450,13 +453,11 @@ const MarkerQuote: React.FC<any> = ({o, dur}) => {
           </WipeReveal>
 
           {lines.map((ln, i) => (
-            <WipeReveal key={i} delay={5 + i * 4}>
+            <WipeReveal key={i} delay={3 + i * 3}>
               <div style={{
                 fontWeight: 800, fontSize: fs, lineHeight: `${lh}px`, color: C.cream,
-                WebkitTextStroke: `5px ${C.black}`, paintOrder: "stroke fill",
-                textShadow: "0 6px 24px rgba(0,0,0,0.85)",
-              } as any}>
-                <HighlightedSentence text={ln} delay={11 + i * 4} color={C.orange} ink={C.black} />
+              }}>
+                <HighlightedSentence text={ln} delay={6 + i * 3} color={C.orange} ink={C.black} />
               </div>
             </WipeReveal>
           ))}
@@ -480,48 +481,53 @@ const StatCounter: React.FC<any> = ({o, dur}) => {
   const suffix = o.suffix || "";
   const label = (o.label || o.text || "").toUpperCase();
 
-  const boxH = isLand ? 420 : 540;
+  const boxH = isLand ? 420 : 520;
   const boxTop = Math.round(zoneMid(isLand) - boxH / 2);
 
   return (
     <MotionStage dur={dur}>
       <div style={{
-        position: "absolute", left: 48, right: 48, top: boxTop, height: boxH,
+        position: "absolute", left: 64, right: 64, top: boxTop, height: boxH,
         display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-        transform: `translateY(${(1 - p) * 45}px) scale(${0.92 + p * 0.08})`,
+        transform: `translateY(${(1 - p) * 32}px) scale(${0.94 + p * 0.06})`,
         opacity: p,
       }}>
-        {o.kicker ? (
-          <div style={{
-            fontFamily: F_DISPLAY, fontWeight: 700, fontSize: isLand ? 24 : 28,
-            letterSpacing: 3, color: C.cream, backgroundColor: C.orange,
-            padding: "6px 18px", borderRadius: 6, marginBottom: 14,
-            textTransform: "uppercase",
-          }}>
-            {o.kicker}
-          </div>
-        ) : null}
         <div style={{
-          fontFamily: F_COND, fontWeight: 700,
-          fontSize: isLand ? 132 : 148, lineHeight: 1, letterSpacing: 2,
-          color: C.orange,
-          WebkitTextStroke: `6px ${C.black}`,
-          paintOrder: "stroke fill",
-          textShadow: "0 14px 36px rgba(0,0,0,0.9)",
-          textAlign: "center",
+          padding: isLand ? "36px 56px" : "34px 40px",
+          borderRadius: 24,
+          background: "linear-gradient(160deg, rgba(12,16,14,0.88) 0%, rgba(18,22,20,0.92) 100%)",
+          border: "1.5px solid rgba(255,255,255,0.16)",
+          boxShadow: "0 24px 60px rgba(0,0,0,0.68)",
+          display: "flex", flexDirection: "column", alignItems: "center",
         }}>
-          {prefix}{formatted}{suffix}
-        </div>
-        {label ? (
+          {o.kicker ? (
+            <div style={{
+              fontFamily: F_COND, fontWeight: 700, fontSize: isLand ? 24 : 25,
+              letterSpacing: 4, color: C.black, backgroundColor: C.orange,
+              padding: "5px 18px", borderRadius: 999, marginBottom: 14,
+            }}>
+              {o.kicker}
+            </div>
+          ) : null}
           <div style={{
-            fontFamily: F_DISPLAY, fontWeight: 800,
-            fontSize: isLand ? 34 : 40, lineHeight: 1.2,
-            color: C.cream, marginTop: 14, textAlign: "center",
-            textShadow: "0 4px 16px rgba(0,0,0,0.95)",
+            fontFamily: F_COND, fontWeight: 700,
+            fontSize: isLand ? 124 : 132, lineHeight: 1, letterSpacing: 2,
+            color: C.orange,
+            textAlign: "center",
           }}>
-            {label}
+            {prefix}{formatted}{suffix}
           </div>
-        ) : null}
+          {label ? (
+            <div style={{
+              fontFamily: F_DISPLAY, fontWeight: 800,
+              fontSize: isLand ? 32 : 36, lineHeight: 1.25,
+              color: C.cream, marginTop: 14, textAlign: "center",
+              letterSpacing: 1,
+            }}>
+              {label}
+            </div>
+          ) : null}
+        </div>
       </div>
     </MotionStage>
   );
@@ -570,14 +576,14 @@ const DrawOn: React.FC<any> = ({o, dur}) => {
           <div style={{
             position: "absolute",
             fontFamily: F_COND, fontWeight: 700,
-            fontSize: isLand ? 76 : 84, lineHeight: 1.05, letterSpacing: 1.5,
+            fontSize: isLand ? 76 : 80, lineHeight: 1.05, letterSpacing: 1.5,
             color: C.cream,
-            WebkitTextStroke: `5px ${C.black}`,
-            paintOrder: "stroke fill",
-            textShadow: "0 10px 28px rgba(0,0,0,0.9)",
+            background: "rgba(12,16,14,0.82)",
+            padding: "8px 24px",
+            borderRadius: 14,
             textAlign: "center",
             opacity: p,
-            transform: `scale(${0.9 + p * 0.1})`,
+            transform: `scale(${0.92 + p * 0.08})`,
           }}>
             {label}
           </div>
@@ -595,35 +601,33 @@ const FloatingCard: React.FC<any> = ({o, dur}) => {
   const isLand = width > height;
 
   const entry = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT})));
-  const bobY = Math.sin(f * 0.11) * 9;
-  const tiltDeg = Math.cos(f * 0.07) * 1.4 - (1 - entry) * 6;
-  const sweepX = interpolate(f, [8, 34], [-120, 220], {...clamp, easing: Easing.inOut(Easing.quad)});
+  const bobY = Math.sin(f * 0.09) * 6;
+  const sweepX = interpolate(f, [6, 28], [-120, 220], {...clamp, easing: Easing.inOut(Easing.quad)});
 
   const valueTxt = up(o.value || o.title || o.text || (Array.isArray(o.lines) ? o.lines[0] : "DATA"));
   const subTxt = up(o.label || o.sub || (Array.isArray(o.lines) && o.lines[1] ? o.lines[1] : ""));
   const badgeTxt = up(o.badge || "");
 
-  const cardW = isLand ? 1060 : 880;
-  const cardH = isLand ? 360 : 420;
+  const cardW = isLand ? 1020 : 860;
+  const cardH = isLand ? 340 : 400;
   const cardX = Math.round((width - cardW) / 2);
   const cardY = Math.round(zoneMid(isLand) - cardH / 2);
   const from = Math.round(((o && o.t0) || 0) * fps);
 
-  const vLines = wrapLines([valueTxt], isLand ? 20 : 13).slice(0, 2).map((l) => l.replace(/^\*/, ""));
-  const vSize = fitSize(vLines.reduce((a, b) => (a.length >= b.length ? a : b), ""), isLand ? 106 : 114, cardW - 100);
+  const vLines = wrapLines([valueTxt], isLand ? 22 : 15).map((l) => l.replace(/^\*/, ""));
+  const vSize = fitSize(vLines.reduce((a, b) => (a.length >= b.length ? a : b), ""), isLand ? 92 : 96, cardW - 100);
 
   return (
     <MotionStage dur={dur}>
       <div style={{
         position: "absolute", left: cardX, top: cardY, width: cardW, height: cardH,
-        borderRadius: 32, overflow: "hidden",
-        transform: `translateY(${(1 - entry) * 90 + bobY}px) rotate(${tiltDeg}deg) scale(${0.88 + entry * 0.12})`,
-        opacity: Math.min(1, entry * 1.6),
-        background: "rgba(10,14,12,0.52)",
-        backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)",
-        border: `2px solid rgba(255,255,255,0.24)`,
-        boxShadow: "0 28px 70px rgba(0,0,0,0.65), 0 0 0 1px rgba(var(--a),0.35)",
-      } as any}>
+        borderRadius: 28, overflow: "hidden",
+        transform: `translateY(${(1 - entry) * 55 + bobY}px) scale(${0.92 + entry * 0.08})`,
+        opacity: Math.min(1, entry * 2),
+        background: "rgba(12,16,14,0.88)",
+        border: "1.5px solid rgba(255,255,255,0.2)",
+        boxShadow: "0 28px 70px rgba(0,0,0,0.7)",
+      }}>
         {glass ? (
           <div style={{position: "absolute", left: -cardX, top: -cardY, width, height}}>
             <OffthreadVideo src={staticFile(glass)} startFrom={from} style={{width, height, objectFit: "cover"}} />
@@ -631,35 +635,37 @@ const FloatingCard: React.FC<any> = ({o, dur}) => {
         ) : null}
         <div style={{
           position: "absolute", inset: 0,
-          background: "linear-gradient(135deg, rgba(var(--d),0.72) 0%, rgba(8,12,10,0.82) 100%)",
+          background: "linear-gradient(145deg, rgba(var(--d),0.82) 0%, rgba(10,14,12,0.92) 100%)",
         }} />
 
         <div style={{
           position: "absolute", top: -40, bottom: -40, width: 140,
           left: `${sweepX}%`,
-          background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.18), transparent)",
+          background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.14), transparent)",
           transform: "skewX(-22deg)",
         }} />
 
         <div style={{
-          position: "relative", height: "100%", padding: "32px 44px", boxSizing: "border-box",
+          position: "relative", height: "100%", padding: "30px 44px", boxSizing: "border-box",
           display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center",
         }}>
-          <div style={{
-            padding: "6px 18px", borderRadius: 999,
-            background: C.orange, color: C.black,
-            fontFamily: F_COND, fontWeight: 700, fontSize: 22, letterSpacing: 4,
-            marginBottom: 18,
-          }}>
-            {badgeTxt}
-          </div>
+          {badgeTxt ? (
+            <div style={{
+              padding: "6px 18px", borderRadius: 999,
+              background: C.orange, color: C.black,
+              fontFamily: F_COND, fontWeight: 700, fontSize: 22, letterSpacing: 4,
+              marginBottom: 16,
+            }}>
+              {badgeTxt}
+            </div>
+          ) : null}
 
           {vLines.map((ln, i) => (
-            <WipeReveal key={i} delay={4 + i * 3}>
+            <WipeReveal key={i} delay={2 + i * 3}>
               <div style={{
-                fontFamily: F_SERIF, fontStyle: "italic", fontWeight: 700,
+                fontFamily: F_DISPLAY, fontWeight: 800,
                 fontSize: vSize, lineHeight: 1.12, color: C.cream,
-                textShadow: "0 6px 24px rgba(0,0,0,0.7)",
+                letterSpacing: 1,
               }}>
                 {ln}
               </div>
@@ -667,10 +673,10 @@ const FloatingCard: React.FC<any> = ({o, dur}) => {
           ))}
 
           {subTxt ? (
-            <WipeReveal delay={10} style={{marginTop: 14}}>
+            <WipeReveal delay={6} style={{marginTop: 14}}>
               <div style={{
-                fontFamily: F_DISPLAY, fontWeight: 700, fontSize: isLand ? 28 : 32,
-                color: C.cream, opacity: 0.9, letterSpacing: 1,
+                fontFamily: F_DISPLAY, fontWeight: 700, fontSize: isLand ? 26 : 30,
+                color: C.orange, letterSpacing: 1.5,
               }}>
                 {subTxt}
               </div>
@@ -682,7 +688,6 @@ const FloatingCard: React.FC<any> = ({o, dur}) => {
   );
 };
 
-// FIX v2.1: CameraBeat exit fade eksplisit
 const CameraBeat: React.FC<any> = ({o, dur}) => {
   const C = useC();
   const f = useCurrentFrame();
@@ -691,9 +696,9 @@ const CameraBeat: React.FC<any> = ({o, dur}) => {
   const Z = ZONE(isLand);
 
   const snap = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_SNAP})));
-  const pulse = 1 + Math.sin(f * 0.25) * 0.015;
+  const pulse = 1 + Math.sin(f * 0.22) * 0.01;
   const label = up(o.label || o.text || o.kicker || "");
-  const exitFade = interpolate(f, [dur - 10, dur - 2], [1, 0], clamp);
+  const exitFade = interpolate(f, [Math.max(1, dur - 10), Math.max(2, dur - 2)], [1, 0], clamp);
 
   const padX = isLand ? 120 : 64;
   const topY = Z.top + 20;
@@ -704,7 +709,7 @@ const CameraBeat: React.FC<any> = ({o, dur}) => {
     <MotionStage dur={dur} driftDir={0}>
       <div style={{
         position: "absolute", left: padX, right: padX, top: topY, height: boxH,
-        transform: `scale(${(1.12 - snap * 0.12) * pulse})`,
+        transform: `scale(${(1.08 - snap * 0.08) * pulse})`,
         opacity: snap * 0.92 * exitFade,
       }}>
         <div style={{position: "absolute", left: 0, top: 0, width: corner, height: corner, borderTop: `5px solid ${C.orange}`, borderLeft: `5px solid ${C.orange}`}} />
@@ -717,7 +722,8 @@ const CameraBeat: React.FC<any> = ({o, dur}) => {
             <div style={{
               position: "absolute", left: 20, top: 16,
               display: "flex", alignItems: "center", gap: 10,
-              background: "rgba(0,0,0,0.58)", padding: "6px 14px", borderRadius: 8,
+              background: "rgba(12,16,14,0.82)", padding: "8px 16px", borderRadius: 10,
+              border: "1px solid rgba(255,255,255,0.16)",
             }}>
               <div style={{
                 width: 10, height: 10, borderRadius: "50%", background: C.orange,
@@ -728,14 +734,14 @@ const CameraBeat: React.FC<any> = ({o, dur}) => {
               </span>
             </div>
             <div style={{
-              position: "absolute", left: -30, top: 54,
+              position: "absolute", left: -30, top: 58,
               transform: "scale(0.28)", transformOrigin: "0 0",
               opacity: 0.9, pointerEvents: "none",
             }}>
               <PathCallout
                 d="M 20 120 Q 200 20 400 90 T 720 60"
                 color={C.orange}
-                startFrame={8}
+                startFrame={6}
               />
             </div>
           </>
@@ -750,7 +756,7 @@ const Caps: React.FC<any> = ({cue, dur, fps}) => {
   const f = useCurrentFrame();
   const {width, height} = useVideoConfig();
   const isLand = width > height;
-  const out = interpolate(f, [dur - 4, dur], [1, 0], clamp);
+  const out = interpolate(f, [Math.max(1, dur - 4), dur], [1, 0], clamp);
   const inn = interpolate(f, [0, 4], [0, 1], clamp);
   const longest = Math.max(...cue.lines.map((ln: any[]) => ln.map((x: any) => x.w).join(" ").length), 1);
   const fs = Math.max(isLand ? 28 : 32, Math.min(isLand ? 40 : 50, (isLand ? 1400 : 840) / (longest * 0.66)));
@@ -760,22 +766,22 @@ const Caps: React.FC<any> = ({cue, dur, fps}) => {
       <div style={{position: "absolute", left: "8%", width: "84%", bottom: height - ZONE(isLand).sub, display: "flex", justifyContent: "center"}}>
         <div style={{
           maxWidth: "100%", boxSizing: "border-box",
-          display: "flex", flexDirection: "column", alignItems: "center", gap: 2, textAlign: "center",
+          display: "flex", flexDirection: "column", alignItems: "center", gap: 4, textAlign: "center",
         }}>
           {cue.lines.map((ln: any[], li: number) => (
             <div key={li} style={{display: "flex", justifyContent: "center", gap: fs * 0.28, whiteSpace: "nowrap"}}>
               {ln.map((wd: any, wi: number) => {
                 const st = Math.round((wd.t0 - cue.s) * fps);
-                const sp = spring({frame: f - st, fps, config: {damping: 18, stiffness: 190, mass: 0.6}});
+                const sp = spring({frame: f - st, fps, config: {damping: 18, stiffness: 240, mass: 0.55}});
                 const pp = Math.min(1, Math.max(0, sp));
                 return (
                   <div key={wi} style={{
-                    fontWeight: 600, fontSize: fs, lineHeight: `${lh}px`,
+                    fontWeight: 700, fontSize: fs, lineHeight: `${lh}px`,
                     color: wd.kw ? C.orange : "#FFFFFF",
                     opacity: f >= st ? Math.min(1, pp * 2.2) : 0,
                     transform: `translateY(${(1 - pp) * 8}px)`,
                     textShadow: SUB_SHADOW,
-                  } as any}>{wd.w}</div>
+                  }}>{wd.w}</div>
                 );
               })}
             </div>
@@ -786,7 +792,6 @@ const Caps: React.FC<any> = ({cue, dur, fps}) => {
   );
 };
 
-// FIX v2.1: RotoTypo fallback wrapper (kalau alpha rusak, pakai KineticTypo)
 const RotoTypoWrapper: React.FC<any> = ({o, dur}) => {
   if (!o.rotoSrc || o._rotoDisabled) {
     return <KineticTypo o={{...o, type: "kinetic_typo"}} dur={dur} />;
@@ -813,7 +818,6 @@ const REG: any = {
   map: CameraBeat,
 };
 
-// FIX v2.1: filter captions yang overlap dengan heavy overlays
 const HEAVY_TYPES = ["kinetic_typo", "marker_quote", "roto_typo", "floating_card"];
 
 export const Overlay: React.FC<any> = ({
