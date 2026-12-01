@@ -142,6 +142,15 @@ def main():
 
         parsed_tags = smart_parser.parse_markup_tags(raw_text)
         clean_text = smart_parser.strip_tags(raw_text)
+                # ═══ CEK TRANSKRIP & FOOTAGE (peringatan dini) ═══
+        if not shotlist_files:
+            try:
+                from transcript_check import run_checks, format_report
+                _chk = run_checks(raw_text, vo_dur, plan_mode, proj_dir)
+                send_message(chat_id, format_report(_chk, folder_name))
+            except Exception as e:
+                print(f"[check] dilewati: {type(e).__name__}: {str(e)[:160]}")
+        # ═════════════════════════════════════════════════
 
         words, units, unit_texts = align_whisper(vo_padat, clean_text, vo_dur, model_name=cfg.WHISPER_MODEL)
                 # ═══ DETEKSI SHOTLIST MODE (BARU) ═══
