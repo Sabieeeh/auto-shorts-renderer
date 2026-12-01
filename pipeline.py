@@ -998,10 +998,18 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     used = {c["key"]: [] for c in clips}
     ptr = {c["key"]: 0.0 for c in clips}
     hint_t: List[tuple] = []
-    for kw, clipname in clip_hints.items():
-        i = find_trigger(words, kw)
+    for sp in state.get("scene_pairs", []):
+        kal = re.sub(r"[^\w\s]", "", str(sp.get("kalimat", "")).lower()).split()
+        i = find_trigger(words, " ".join(kal[:4]))
         if i is not None:
-            hint_t.append((words[i]["t0"], clipname))
+            hint_t.append((words[i]["t0"], sp.get("klip", "")))
+        else:
+            print(f"[hint] TIDAK KETEMU: {' '.join(kal[:4])}")
+    if not hint_t:  # cadangan: perilaku lama
+        for kw, clipname in clip_hints.items():
+            i = find_trigger(words, kw)
+            if i is not None:
+                hint_t.append((words[i]["t0"], clipname))
 
     def overlap_ok(c, ss, d_seg, relax):
         return all(min(ss + d_seg, b) - max(ss, a) <= relax * d_seg for a, b in used[c["key"]])
