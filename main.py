@@ -59,6 +59,15 @@ def _ensure_anthropic_client():
 
 def _build_state(folder, folder_id, plan, scene_pairs, clip_hints, clips, words, units, vo_dur, plan_mode, theme_override, cfg):
     chosen_theme = theme_override if theme_override != "auto" and theme_override in cfg.THEMES else cfg.safe_theme(plan.get("theme", ""))
+    import smart_parser
+
+    overlays = smart_parser.sync_overlays_for_plan(
+        plan.get("overlays", []),
+        words,
+        vo_dur,
+        has_hook=bool(plan.get("hook_lines")),
+        has_cta=bool(plan.get("cta_pertanyaan")),
+    )
 
     return {
         "folder_name": folder["name"], "folder_id": folder_id,
@@ -71,7 +80,7 @@ def _build_state(folder, folder_id, plan, scene_pairs, clip_hints, clips, words,
         "cta_text": plan.get("cta_pertanyaan", ""),
         "fakta_konkret": plan.get("fakta_konkret", []),
         "scenes": plan.get("scenes", []), "scene_pairs": scene_pairs,
-        "overlays": plan.get("overlays", []), "clip_hints": clip_hints,
+        "overlays": overlays, "clip_hints": clip_hints,
         "usable_names": [c["name"] for c in clips],
         "excluded_clips": [], "words": words, "units": units,
     }
@@ -250,10 +259,18 @@ def main():
         os.environ["VIDEO_MODE"] = plan_mode
         
         import config as cfg
+        import smart_parser
         from pipeline import apply_edit_command
 
         state = apply_edit_command(state, edit_cmd)
         state.setdefault("plan_mode", plan_mode)
+        state["overlays"] = smart_parser.sync_overlays_for_plan(
+            state.get("overlays", []),
+            state.get("words", []),
+            state.get("vo_dur", 0.0),
+            has_hook=bool(state.get("hook_lines")),
+            has_cta=bool(state.get("cta_text")),
+        )
 
         with open(state_path, "w", encoding="utf-8") as fh:
             json.dump(state, fh, ensure_ascii=False, indent=2)

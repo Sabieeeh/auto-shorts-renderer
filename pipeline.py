@@ -961,12 +961,28 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     topic = state.get("topic", "video")
     hook_lines = state.get("hook_lines", [])
     cta_text = state.get("cta_text", "")
-    overlays_raw = state.get("overlays", [])
     clip_hints = state.get("clip_hints", {})
     excluded = {x.lower() for x in state.get("excluded_clips", [])}
 
     caps = build_captions(words, units, keywords, dur)
-    ovs = lock_overlays(words, overlays_raw, hook_lines, cta_text, dur)
+    ovs = [dict(overlay) for overlay in state["overlays"]]
+    for overlay in ovs:
+        _normalize_overlay_type(overlay)
+    if hook_lines:
+        hook_t0 = 0.15
+        ovs.append({
+            "type": "kinetic_typo", "t0": hook_t0,
+            "t1": min(dur, hook_t0 + (3.2 if IS_LONG else 2.8)),
+            "lines": hook_lines, "sfx": "hit", "_fixed": True,
+        })
+    if cta_text:
+        cta_t0 = max(0.0, dur - 3.2)
+        ovs.append({
+            "type": "kinetic_typo", "t0": cta_t0,
+            "t1": min(dur, cta_t0 + 3.0), "lines": [cta_text],
+            "sfx": "hit", "_fixed": True, "_is_cta": True,
+        })
+    ovs.sort(key=lambda overlay: (overlay["t0"], not bool(overlay.get("_fixed"))))
 
     sfx_events: List[tuple] = []
     for o in ovs:
@@ -991,6 +1007,15 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
         if dur - (cut_ts[-1] + step) < 1.5:
             step = dur - cut_ts[-1]
         cut_ts.append(min(cut_ts[-1] + step, dur))
+    if hook_lines and dur > 4.5 and cut_ts[1] < 3.0:
+        old_first_end = cut_ts[1]
+        remaining_scale = (dur - 3.0) / (dur - old_first_end)
+        cut_ts = [
+            0.0,
+            3.0,
+            *(3.0 + (t - old_first_end) * remaining_scale for t in cut_ts[2:-1]),
+            dur,
+        ]
     bounds = [round(t * FPS) for t in cut_ts]
     bounds[-1] = n_frames
     n_sh = len(bounds) - 1

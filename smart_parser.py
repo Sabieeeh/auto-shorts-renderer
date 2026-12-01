@@ -9,6 +9,7 @@ PERUBAHAN v2.3 (Smart Context):
 """
 
 import re
+from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional
 
 import config as cfg
@@ -84,6 +85,7 @@ def _truncate_words(text: str, max_chars: int) -> str:
             break
         result += " " + w
     return result
+
 
 
 def _pick_anchor_phrase(text_after: str) -> str:
@@ -451,3 +453,97 @@ def merge_with_tags(auto_plan: Dict[str, Any], parsed_tags: Dict[str, Any]) -> D
 def _overlays_from_scenes(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     if plan.get("overlays"): return list(plan["overlays"])
     return [sc["overlay"] for sc in plan.get("scenes", []) if isinstance(sc.get("overlay"), dict) and sc["overlay"].get("type")]
+
+
+def sync_overlays_for_plan(
+    overlays: List[Dict[str, Any]],
+    words: List[Dict[str, Any]],
+    vo_dur: float,
+    min_gap: Optional[float] = None,
+    has_hook: bool = True,
+    has_cta: bool = True,
+) -> List[Dict[str, Any]]:
+    default_dur = {
+        "roto_typo": 3.0 if cfg.IS_LONG else 2.5,
+        "stat_counter": 3.0 if cfg.IS_LONG else 2.5,
+        "kinetic_typo": 2.8 if cfg.IS_LONG else 2.3,
+        "marker_quote": 3.2 if cfg.IS_LONG else 2.6,
+        "floating_card": 3.4 if cfg.IS_LONG else 2.8,
+        "draw_on": 2.8 if cfg.IS_LONG else 2.3,
+        "camera_beat": 2.4 if cfg.IS_LONG else 2.0,
+    }
+    gap = cfg.OVERLAY_MIN_GAP if min_gap is None else float(min_gap)
+
+    def normalize(word: str) -> str:
+        return re.sub(r"[^\w]", "", str(word).lower())
+
+    scheduled: List[Dict[str, Any]] = []
+    for overlay in overlays:
+        trigger = [normalize(token) for token in str(overlay.get("trigger") or "").split()]
+        trigger = [token for token in trigger if token]
+        if not trigger:
+            continue
+
+        t0: Optional[float] = None
+        for i in range(len(words) - len(trigger) + 1):
+            if all(
+                SequenceMatcher(
+                    None,
+                    normalize(words[i + offset].get("n", words[i + offset].get("w", ""))),
+                    token,
+                ).ratio() >= 0.82
+                or normalize(words[i + offset].get("n", words[i + offset].get("w", ""))) == token
+                for offset, token in enumerate(trigger)
+            ):
+                t0 = float(words[i]["t0"])
+                break
+        if t0 is None:
+            continue
+        if has_hook and t0 < 3.2:
+            continue
+        if has_cta and vo_dur > 8.0 and t0 > vo_dur - 3.2:
+            continue
+
+        item = dict(overlay)
+        item["t0"] = t0
+        item["_sync_dur"] = float(
+            item.get(
+                "dur",
+                default_dur.get(
+                    str(item.get("type") or "").lower(),
+                    default_dur["kinetic_typo"],
+                ),
+            )
+        )
+        scheduled.append(item)
+
+    scheduled.sort(key=lambda item: (item["t0"], not bool(item.get("_fixed"))))
+    fixed = [item for item in scheduled if item.get("_fixed")]
+    automatic = [item for item in scheduled if not item.get("_fixed")]
+
+    def clashes(first: Dict[str, Any], second: Dict[str, Any]) -> bool:
+        first_end = first["t0"] + first["_sync_dur"]
+        second_end = second["t0"] + second["_sync_dur"]
+        return first["t0"] < second_end + gap and second["t0"] < first_end + gap
+
+    kept = list(fixed)
+    for item in automatic:
+        if not any(clashes(item, existing) for existing in kept):
+            kept.append(item)
+
+    kept.sort(key=lambda item: (item["t0"], not bool(item.get("_fixed"))))
+    result: List[Dict[str, Any]] = []
+    for index, item in enumerate(kept):
+        end_limit = vo_dur
+        if index + 1 < len(kept):
+            end_limit = min(end_limit, kept[index + 1]["t0"] - 0.15)
+        if has_cta and vo_dur > 8.0:
+            end_limit = min(end_limit, vo_dur - 3.2)
+
+        item["t1"] = max(item["t0"], min(item["t0"] + item.pop("_sync_dur"), end_limit))
+        for entry in item.get("items", []):
+            if "abs" in entry:
+                entry["_t"] = max(0.0, entry["abs"] - item["t0"])
+        result.append(item)
+
+    return result
