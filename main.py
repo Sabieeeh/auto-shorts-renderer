@@ -203,7 +203,7 @@ def main():
         
         plan = run_auto_director(client, clean_text, cfg.DEFAULT_STYLE_NOTE, project_note, model=model, parsed_tags=parsed_tags)
                         # ═══ PIXABAY AUTO-BROLL ═══
-        if not shotlist_files:
+        if False:  # Pixabay dimatikan
             from pixabay_helper import download_pixabay_video
             keywords = plan.get("keywords", [])
             print(f"[main] Mencari B-roll Pixabay untuk {len(keywords[:4])} kata kunci...")
