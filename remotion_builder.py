@@ -611,11 +611,11 @@ const FloatingCard: React.FC<any> = ({o, dur}) => {
   const cardW = isLand ? 1020 : 860;
   const cardH = isLand ? 340 : 400;
   const cardX = Math.round((width - cardW) / 2);
-  const cardY = Math.round(zoneMid(isLand) - cardH / 2);
+  const cardY = Math.round(ZONE(isLand).sub - cardH - 36);
   const from = Math.round(((o && o.t0) || 0) * fps);
 
   const vLines = wrapLines([valueTxt], isLand ? 22 : 15).map((l) => l.replace(/^\*/, ""));
-  const vSize = fitSize(vLines.reduce((a, b) => (a.length >= b.length ? a : b), ""), isLand ? 92 : 96, cardW - 100);
+  const vSize = fitSize(vLines.reduce((a, b) => (a.length >= b.length ? a : b), ""), isLand ? 92 : 96, cardW * 0.64);
 
   return (
     <MotionStage dur={dur}>
@@ -628,6 +628,10 @@ const FloatingCard: React.FC<any> = ({o, dur}) => {
         border: "1.5px solid rgba(255,255,255,0.2)",
         boxShadow: "0 28px 70px rgba(0,0,0,0.7)",
       }}>
+        <div style={{
+          position: "absolute", left: 0, top: 28, bottom: 28, width: 8,
+          borderRadius: 8, background: C.orange,
+        }} />
         {glass ? (
           <div style={{position: "absolute", left: -cardX, top: -cardY, width, height}}>
             <OffthreadVideo src={staticFile(glass)} startFrom={from} style={{width, height, objectFit: "cover"}} />
@@ -646,42 +650,44 @@ const FloatingCard: React.FC<any> = ({o, dur}) => {
         }} />
 
         <div style={{
-          position: "relative", height: "100%", padding: "30px 44px", boxSizing: "border-box",
-          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center",
+          position: "relative", height: "100%", padding: "30px 44px 30px 56px", boxSizing: "border-box",
+          display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 32,
         }}>
-          {badgeTxt ? (
-            <div style={{
-              padding: "6px 18px", borderRadius: 999,
-              background: C.orange, color: C.black,
-              fontFamily: F_COND, fontWeight: 700, fontSize: 22, letterSpacing: 4,
-              marginBottom: 16,
-            }}>
-              {badgeTxt}
-            </div>
-          ) : null}
-
-          {vLines.map((ln, i) => (
-            <WipeReveal key={i} delay={2 + i * 3}>
+          <div style={{flex: "0 0 30%", minWidth: 0}}>
+            {badgeTxt ? (
               <div style={{
-                fontFamily: F_DISPLAY, fontWeight: 800,
-                fontSize: vSize, lineHeight: 1.12, color: C.cream,
-                letterSpacing: 1,
+                display: "inline-block", padding: "6px 18px", borderRadius: 999,
+                background: C.orange, color: C.black,
+                fontFamily: F_COND, fontWeight: 700, fontSize: 22, letterSpacing: 4,
+                marginBottom: 16,
               }}>
-                {ln}
+                {badgeTxt}
               </div>
-            </WipeReveal>
-          ))}
-
-          {subTxt ? (
-            <WipeReveal delay={6} style={{marginTop: 14}}>
-              <div style={{
-                fontFamily: F_DISPLAY, fontWeight: 700, fontSize: isLand ? 26 : 30,
-                color: C.orange, letterSpacing: 1.5,
-              }}>
-                {subTxt}
-              </div>
-            </WipeReveal>
-          ) : null}
+            ) : null}
+            {subTxt ? (
+              <WipeReveal delay={6}>
+                <div style={{
+                  fontFamily: F_DISPLAY, fontWeight: 700, fontSize: isLand ? 26 : 30,
+                  color: C.orange, letterSpacing: 1.5,
+                }}>
+                  {subTxt}
+                </div>
+              </WipeReveal>
+            ) : null}
+          </div>
+          <div style={{flex: "1 1 70%", minWidth: 0}}>
+            {vLines.map((ln, i) => (
+              <WipeReveal key={i} delay={2 + i * 3}>
+                <div style={{
+                  fontFamily: F_DISPLAY, fontWeight: 800,
+                  fontSize: vSize, lineHeight: 1.12, color: C.cream,
+                  letterSpacing: 1,
+                }}>
+                  {ln}
+                </div>
+              </WipeReveal>
+            ))}
+          </div>
         </div>
       </div>
     </MotionStage>

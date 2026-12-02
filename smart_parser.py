@@ -74,6 +74,50 @@ _HOOK_ADJ = {
     "hangus", "musnah", "porak", "poranda", "luluh", "luluhlantak",
 }
 
+_SUBJECT_ALIASES = {
+    "kdm": (r"\bkdm\b", r"\bkang\s+dedi\s+mulyadi\b", r"\bdedi\s+mulyadi\b"),
+}
+_NATURE_PRODUCT_TERMS = {
+    "alam", "hutan", "madu", "lebah", "pohon", "sungai", "tanaman",
+    "produk", "buah", "bunga", "hewan", "satwa", "gunung", "laut",
+}
+_TALKING_HEAD_TERMS = {
+    "wawancara", "interview", "talking head", "talking-head", "berbicara",
+    "bicara ke kamera", "depan kamera", "presenter", "selfie", "memakaikan",
+    "memakai atribut", "seragam",
+}
+_PERSON_NARRATION_TERMS = {
+    "wawancara", "interview", "berbicara", "bicara", "menjelaskan",
+    "mengatakan", "bercerita", "pernyataan", "tokoh",
+}
+
+
+def clip_match_score(narration: str, clip_label: str, clip_description: str = "") -> int:
+    """Score visual relevance while strongly preferring explicitly named subjects."""
+    narrative = str(narration or "").lower()
+    label = re.sub(r"[_\-.]+", " ", f"{clip_label} {clip_description}").lower()
+    query_words = set(re.findall(r"[a-z0-9]{3,}", narrative))
+    clip_words = set(re.findall(r"[a-z0-9]{3,}", label))
+    score = 3 * len(query_words & clip_words)
+
+    for aliases in _SUBJECT_ALIASES.values():
+        mentioned = any(re.search(alias, narrative, re.I) for alias in aliases)
+        appears_in_clip = any(re.search(alias, label, re.I) for alias in aliases)
+        if mentioned and appears_in_clip:
+            score += 24
+        elif mentioned:
+            score -= 4
+        elif appears_in_clip:
+            score -= 8
+
+    nature_or_product = any(term in query_words for term in _NATURE_PRODUCT_TERMS)
+    talking_head = any(term in label for term in _TALKING_HEAD_TERMS)
+    person_relevant = any(term in query_words for term in _PERSON_NARRATION_TERMS)
+    topic_relevant = any(term in query_words and term in clip_words for term in _NATURE_PRODUCT_TERMS)
+    if nature_or_product and talking_head and not person_relevant and not topic_relevant:
+        score -= 14
+    return score
+
 
 def _truncate_words(text: str, max_chars: int) -> str:
     words = str(text or "").split()

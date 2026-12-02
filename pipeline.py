@@ -671,37 +671,26 @@ def _local_broll_matcher(kals: List[dict], klips: List[dict]) -> Dict[str, Any]:
     if not klips:
         return {"pilihan": []}
 
-    seq_count = sum(1 for c in klips if re.match(r"^\d{2,3}_", c.get("nama_file", "")))
     pilihan: List[dict] = []
-
-    if seq_count >= max(3, int(len(klips) * 0.7)):
-        klips_sorted = sorted(klips, key=lambda x: x.get("nama_file", ""))
-        n_c = len(klips_sorted)
-        for idx, k in enumerate(kals):
-            c_idx = idx % n_c
-            c = klips_sorted[c_idx]
-            trig = " ".join(re.sub(r"[^a-zA-Z0-9\s]", "", k.get("kalimat", "").lower()).split()[:4])
-            pilihan.append({
-                "no": k.get("no", idx + 1), "kalimat": k.get("kalimat", ""),
-                "frasa_trigger": trig, "id_klip": c["id"], "alasan": f"Round-robin #{c_idx + 1:02d}",
-            })
-        return {"pilihan": pilihan}
-
-    stop = {"yang", "dan", "di", "ke", "dari", "untuk", "dengan", "pada", "ini", "itu", "ada", "atau", "juga"}
-    used_recent: List[str] = []
-    for k in kals:
-        q_words = set(re.findall(r"[a-z0-9]{3,}", (k.get("kalimat", "") + " " + k.get("keyword", "")).lower())) - stop
-        best_c, best_sc = klips[0], -1
-        for c in klips:
-            c_words = set(re.findall(r"[a-z0-9]{3,}", (c.get("nama_file", "") + " " + c.get("deskripsi_visual", "")).lower())) - stop
-            sc = len(q_words & c_words) * 3 - (2 if c.get("id") in used_recent[-2:] else 0)
-            if sc > best_sc:
-                best_sc, best_c = sc, c
-        used_recent.append(best_c["id"])
+    used_clips = set()
+    for idx, k in enumerate(kals):
+        available = [c for c in klips if c["id"] not in used_clips] or klips
+        best_c = max(
+            available,
+            key=lambda c: smart_parser.clip_match_score(
+                f'{k.get("kalimat", "")} {k.get("keyword", "")}',
+                c.get("nama_file", ""), c.get("deskripsi_visual", ""),
+            ),
+        )
+        used_clips.add(best_c["id"])
+        best_sc = smart_parser.clip_match_score(
+            f'{k.get("kalimat", "")} {k.get("keyword", "")}',
+            best_c.get("nama_file", ""), best_c.get("deskripsi_visual", ""),
+        )
         trig = " ".join(re.sub(r"[^a-zA-Z0-9\s]", "", k.get("kalimat", "").lower()).split()[:4])
         pilihan.append({
-            "no": k.get("no", 1), "kalimat": k.get("kalimat", ""),
-            "frasa_trigger": trig, "id_klip": best_c["id"], "alasan": f"Kecocokan kata kunci ({max(best_sc, 1)} poin)",
+            "no": k.get("no", idx + 1), "kalimat": k.get("kalimat", ""),
+            "frasa_trigger": trig, "id_klip": best_c["id"], "alasan": f"Kecocokan kata kunci ({best_sc} poin)",
         })
     return {"pilihan": pilihan}
 
@@ -779,7 +768,9 @@ DAFTAR KLIP TERSEDIA:
 
 ATURAN:
 - Pasangkan setiap "no" dengan 1 "id_klip" (K01, K02, dst).
-- Jangan memakai 1 klip untuk lebih dari 2 kalimat berturut-turut.
+- Gunakan semua klip unik sebelum mengulang klip mana pun.
+- Cocokkan nama tokoh yang disebut secara spesifik dengan nama file/label klipnya.
+- Hindari klip wawancara/talking-head untuk narasi tentang alam atau produk kecuali relevan.
 
 OUTPUT JSON VALID:
 {{
@@ -792,19 +783,32 @@ OUTPUT JSON VALID:
         else:
             res_match = _local_broll_matcher(kal_list, klip_list)
 
-        for p in res_match.get("pilihan", []):
-            c = ids.get(p.get("id_klip"))
-            if not c:
-                continue
-            kal_txt = str(p.get("kalimat") or "").strip()
+        proposed = {
+            int(p["no"]): p for p in res_match.get("pilihan", [])
+            if str(p.get("no", "")).isdigit()
+        }
+        used_clips = set()
+        for k in kal_list:
+            kal_txt = str(k.get("kalimat") or "").strip()
+            preferred = ids.get(proposed.get(int(k["no"]), {}).get("id_klip"))
+            available = [c for c in clips if c["name"] not in used_clips] or clips
+            best_c = max(
+                available,
+                key=lambda c: smart_parser.clip_match_score(
+                    f'{kal_txt} {k.get("keyword", "")}',
+                    c["name"], cache.get(c["name"], {}).get("deskripsi", ""),
+                ) + (2 if preferred and c["name"] == preferred["name"] else 0),
+            )
+            used_clips.add(best_c["name"])
+            p = proposed.get(int(k["no"]), {})
             trig = str(p.get("frasa_trigger") or "").strip()
             if not trig and kal_txt:
                 trig = " ".join(re.sub(r"[^a-zA-Z0-9\s]", "", kal_txt.lower()).split()[:4])
             if trig:
-                hints[trig] = c["name"]
+                hints[trig] = best_c["name"]
             scene_pairs.append({
-                "no": p.get("no"), "kalimat": kal_txt,
-                "klip": c["name"], "alasan": str(p.get("alasan") or "").strip(),
+                "no": k.get("no"), "kalimat": kal_txt,
+                "klip": best_c["name"], "alasan": str(p.get("alasan") or "").strip(),
             })
     except Exception as e:
         print(f"(!) Pencocokan B-roll gagal: {str(e)[:180]}")
@@ -1001,12 +1005,28 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     body_cut = 4.2 if IS_LONG else 2.4
     hook_window = 5.0 if IS_LONG else 3.0
     grade = "eq=contrast=1.04:saturation=1.05:gamma_r=1.03:gamma_b=0.96,colorbalance=rm=0.03:bm=-0.03"
+    scene_pairs = state.get("scene_pairs", [])
+    scenes = scene_pairs or state.get("scenes", [])
     cut_ts = [0.0]
-    while cut_ts[-1] < dur - 0.01:
-        step = hook_cut if cut_ts[-1] < hook_window else body_cut
-        if dur - (cut_ts[-1] + step) < 1.5:
-            step = dur - cut_ts[-1]
-        cut_ts.append(min(cut_ts[-1] + step, dur))
+    if scenes:
+        word_cursor = 0
+        for idx, scene in enumerate(scenes[1:], 1):
+            phrase = re.sub(r"[^\w\s]", "", str(scene.get("kalimat") or scene.get("narasi") or "")).split()
+            trigger = " ".join(phrase[:4])
+            word_idx = find_trigger(words, trigger, word_cursor)
+            if word_idx is not None:
+                word_cursor = word_idx + max(1, len(phrase[:4]))
+                scene_t = words[word_idx]["t0"]
+            else:
+                scene_t = dur * idx / len(scenes)
+            cut_ts.append(max(cut_ts[-1] + 1 / FPS, min(scene_t, dur - (len(scenes) - idx) / FPS)))
+        cut_ts.append(dur)
+    else:
+        while cut_ts[-1] < dur - 0.01:
+            step = hook_cut if cut_ts[-1] < hook_window else body_cut
+            if dur - (cut_ts[-1] + step) < 1.5:
+                step = dur - cut_ts[-1]
+            cut_ts.append(min(cut_ts[-1] + step, dur))
     if hook_lines and dur > 4.5 and cut_ts[1] < 3.0:
         old_first_end = cut_ts[1]
         remaining_scale = (dur - 3.0) / (dur - old_first_end)
@@ -1021,6 +1041,7 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     n_sh = len(bounds) - 1
 
     used = {c["key"]: [] for c in clips}
+    used_clips = set()
     ptr = {c["key"]: 0.0 for c in clips}
     hint_t: List[tuple] = []
     for sp in state.get("scene_pairs", []):
@@ -1046,6 +1067,9 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
                 exact = [c for c in clips if c["name"].lower() == nm.lower()]
                 partial = [c for c in clips if nm.lower() in c["name"].lower() and c not in exact]
                 order = (exact or partial) + order
+        unused_order = [c for c in order if c["key"] not in used_clips]
+        if unused_order:
+            order = unused_order
         for relax in (0.0, 0.5, 0.8, 1.0):
             for c in order:
                 if c["dur"] < d_seg + 0.4: continue
@@ -1055,7 +1079,8 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
                 for ss in grid[k0:] + grid[:k0]:
                     if overlap_ok(c, ss, d_seg, relax):
                         return c, float(ss), False
-        longest = max(clips, key=lambda c: c["dur"])
+        fallback_order = unused_order or order
+        longest = max(fallback_order, key=lambda c: c["dur"])
         return longest, 0.0, True
 
     shots: List[dict] = []
@@ -1063,6 +1088,7 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
         fr = bounds[i + 1] - bounds[i]
         d_seg = fr / FPS
         c, ss, loop = pick_shot(d_seg, bounds[i] / FPS, bounds[i + 1] / FPS, i)
+        used_clips.add(c["key"])
         used[c["key"]].append((ss, ss + d_seg))
         ptr[c["key"]] = ss + d_seg
         shots.append({"i": i, "clip": c, "ss": ss, "dur": d_seg, "frames": fr, "t": bounds[i] / FPS, "loop": loop})
