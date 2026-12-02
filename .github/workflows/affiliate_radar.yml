@@ -1,0 +1,33 @@
+name: Affiliate Radar & Auto Comment
+
+on:
+  # Jalan otomatis setiap hari pukul 19:30 WIB (12:30 UTC)
+  schedule:
+    - cron: '30 12 * * *'
+  # Bisa dipicu dari bot Telegram via webhook (repository_dispatch)
+  repository_dispatch:
+    types: [run_affiliate_radar]
+  # Bisa dijalankan manual 1-klik dari tab Actions GitHub
+  workflow_dispatch:
+
+jobs:
+  scan-and-comment:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install google-api-python-client google-auth-oauthlib requests
+
+      - name: Jalankan Radar Afiliasi
+        env:
+          YT_TOKEN_JSON: ${{ secrets.YT_TOKEN_JSON }}
+          TG_AFFILIATE_TOKEN: ${{ secrets.TG_AFFILIATE_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python affiliate_radar.py
