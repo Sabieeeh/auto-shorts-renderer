@@ -192,3 +192,45 @@ def main():
                                     "textOriginal": r["komentar"]
                                 }
                             }
+                        }
+                    }
+                ).execute()
+                status_map[r["id"]] = "🆕 Komentar terkirim (Tap Pin!)"
+                komentar_baru.append(r)
+                time.sleep(4)
+            except HttpError as e:
+                status_map[r["id"]] = f"⚠️ Gagal ({e.resp.status})"
+        else:
+            status_map[r["id"]] = "⏳ Antre berikutnya"
+
+    top_list = hasil[:JUMLAH_TAMPIL]
+    pesan = [f"🎯 <b>RADAR AFILIASI HARIAN (TOP {len(top_list)} VIDEO AKTIF)</b>\n"]
+
+    top_ids = set()
+    for idx, r in enumerate(top_list, 1):
+        top_ids.add(r["id"])
+        pesan.append(
+            f"{idx}. <b>{html.escape(r['judul'][:46])}</b>\n"
+            f"   📈 {r['views']:,} views ({r['vpj']} views/jam)\n"
+            f"   🛒 <code>{html.escape(r['produk'])}</code>\n"
+            f"   💬 {status_map.get(r['id'], '')}\n"
+            f"   🔗 https://youtu.be/{r['id']}\n"
+        )
+
+    tambahan = [r for r in komentar_baru if r["id"] not in top_ids]
+    if tambahan:
+        pesan.append("<b>🆕 VIDEO PERINGKAT #11+ YANG BARU DIKOMENTARI:</b>\n")
+        for r in tambahan:
+            pesan.append(
+                f"• <b>{html.escape(r['judul'][:46])}</b> ({r['vpj']} views/jam)\n"
+                f"  🛒 <code>{html.escape(r['produk'])}</code>\n"
+                f"  🔗 https://youtu.be/{r['id']}\n"
+            )
+
+    laporan = "\n".join(pesan)
+    print(laporan)
+    kirim_telegram(laporan)
+
+
+if __name__ == "__main__":
+    main()
