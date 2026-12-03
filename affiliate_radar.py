@@ -14,27 +14,16 @@ TELEGRAM_TOKEN = os.environ["TG_AFFILIATE_TOKEN"].strip()
 TELEGRAM_CHAT_ID = (os.environ.get("TG_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID", "")).strip()
 TOKEN_INFO = json.loads(os.environ["YT_TOKEN_JSON"])
 
-# 5 video viral utama diprioritaskan agar selalu terpantau bersama 30 video terbaru
 TARGET_PRIORITAS = ["DsHK5UGX-kM", "jiKfGhHqfkQ", "DY38bgVOjlA", "w1YX7ITTLiU", "vktJSJxsF2c"]
+JUMLAH_TAMPIL = 10               # Menampilkan Top 10 video aktif di Telegram
+MAX_KOMENTAR_BARU_PER_JALAN = 5  # Batas aman anti-spam komentar baru per eksekusi
 
-# Katalog produk Komisi XTRA & kalimat komentar kontekstual
+# Urutan prioritas katalog (kategori spesifik ditaruh di atas agar menang saat skor kata kunci seri)
 KATALOG = [
-    {
-        "produk": "HL Madu Asli Hutan Honey Life 650ml + Nutrifarm 500ml (Komisi XTRA)",
-        "komisi": 23600,
-        "keywords": [
-            "madu", "kdm", "dedi mulyadi", "rumah gratis", "adat baduy",
-            "tolak bantuan", "menolak bantuan", "stamina", "kanekes"
-        ],
-        "komentar": (
-            "Stamina warga saat beraktivitas di alam tetap terjaga salah satunya berkat madu hutan murni "
-            "tanpa campuran. Rekomendasi madu hutan asli berkualitas bisa dicek di ikon keranjang pojok kiri bawah layar ya."
-        )
-    },
     {
         "produk": "1.5x1.5m Fire Blanket Pemadam Api Fiberglass (Komisi XTRA)",
         "komisi": 13175,
-        "keywords": ["kebakaran", "tungku", "api", "cipaler", "hangus", "terbakar", "dapur"],
+        "keywords": ["kebakaran", "tungku", "api", "cipaler", "hangus", "terbakar", "dapur", "hawu"],
         "komentar": (
             "Pelajaran penting buat keamanan dapur di rumah: selalu sedia selimut pemadam api (fire blanket) "
             "sebelum api telanjur membesar. Produk terkurasi bisa dicek di ikon keranjang pojok kiri bawah layar ya."
@@ -52,10 +41,22 @@ KATALOG = [
     {
         "produk": "Sandal Gunung Trekking Anti Slip Outdoor (Komisi XTRA)",
         "komisi": 14000,
-        "keywords": ["jalan", "kaki", "trekking", "jalur", "bukit", "perjalanan", "wisata"],
+        "keywords": ["jalan", "kaki", "trekking", "jalur", "bukit", "perjalanan", "wisata", "sandal", "alas kaki"],
         "komentar": (
             "Medan tanah dan bebatuan menuju pedalaman butuh alas kaki serta perlengkapan yang kuat dan anti selip. "
             "Rekomendasi perlengkapan trekking pilihan ada di keranjang pojok kiri bawah ya."
+        )
+    },
+    {
+        "produk": "HL Madu Asli Hutan Honey Life 650ml + Nutrifarm 500ml (Komisi XTRA)",
+        "komisi": 23600,
+        "keywords": [
+            "madu", "kdm", "dedi mulyadi", "rumah gratis", "adat baduy",
+            "tolak bantuan", "menolak bantuan", "stamina", "kanekes"
+        ],
+        "komentar": (
+            "Stamina warga saat beraktivitas di alam tetap terjaga salah satunya berkat madu hutan murni "
+            "tanpa campuran. Rekomendasi madu hutan asli berkualitas bisa dicek di ikon keranjang pojok kiri bawah layar ya."
         )
     }
 ]
@@ -66,19 +67,36 @@ def kirim_telegram(teks: str) -> None:
         raise ValueError("TG_AFFILIATE_TOKEN atau TELEGRAM_CHAT_ID belum terpasang di GitHub Secrets.")
 
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
-    resp = requests.post(
-        url,
-        json={
-            "chat_id": TELEGRAM_CHAT_ID,
-            "text": teks,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True
-        },
-        timeout=20
-    )
-    if resp.status_code != 200:
-        raise RuntimeError(f"Gagal kirim Telegram ({resp.status_code}): {resp.text}")
-    print("📲 Laporan berhasil dikirim ke Telegram!")
+
+    # Pecah pesan otomatis jika mendekati batas 4096 karakter Telegram
+    bagian = []
+    buffer = ""
+    for blok in teks.split("\n\n"):
+        if len(buffer) + len(blok) + 2 > 3800:
+            bagian.append(buffer.strip())
+            buffer = blok + "\n\n"
+        else:
+            buffer += blok + "\n\n"
+    if buffer.strip():
+        bagian.append(buffer.strip())
+
+    for idx, chunk in enumerate(bagian, 1):
+        resp = requests.post(
+            url,
+            json={
+                "chat_id": TELEGRAM_CHAT_ID,
+                "text": chunk,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True
+            },
+            timeout=20
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(f"Gagal kirim Telegram bagian {idx} ({resp.status_code}): {resp.text}")
+        if len(bagian) > 1:
+            time.sleep(1)
+
+    print(f"📲 Laporan berhasil dikirim ke Telegram ({len(bagian)} pesan)!")
 
 
 def get_yt():
@@ -108,11 +126,11 @@ def sudah_ada_komentar_keranjang(yt, video_id: str) -> bool:
 def main():
     yt = get_yt()
 
-    # Gabungkan 5 video prioritas + 30 upload terbaru tanpa duplikat
+    # Pindai 50 upload terbaru + 5 video prioritas
     pl = yt.playlistItems().list(
         part="contentDetails",
         playlistId="UU" + CHANNEL_ID[2:],
-        maxResults=30
+        maxResults=50
     ).execute()
     recent_ids = [i["contentDetails"]["videoId"] for i in pl.get("items", [])]
     all_ids = list(dict.fromkeys(TARGET_PRIORITAS + recent_ids))[:50]
@@ -146,21 +164,23 @@ def main():
                 "views": views,
                 "vpj": vpj,
                 "produk": best_item["produk"],
-                "komisi": best_item["komisi"],
                 "komentar": best_item["komentar"]
             })
 
-    top5 = sorted(hasil, key=lambda x: x["vpj"], reverse=True)[:5]
-
-    if not top5:
-        kirim_telegram("ℹ️ <b>Radar Afiliasi:</b> Belum ada video baru yang cocok dengan kata kunci katalog.")
+    if not hasil:
+        kirim_telegram("ℹ️ <b>Radar Afiliasi:</b> Belum ada video yang cocok dengan kata kunci katalog.")
         return
 
-    pesan = ["🎯 <b>RADAR AFILIASI HARIAN (TOP 5 VIDEO AKTIF)</b>\n"]
+    hasil.sort(key=lambda x: x["vpj"], reverse=True)
 
-    for idx, r in enumerate(top5, 1):
-        status_komen = "✅ Sudah ada komentar"
-        if not sudah_ada_komentar_keranjang(yt, r["id"]):
+    komentar_baru = []
+    status_map = {}
+
+    # Sebar kuota 5 komentar baru ke video teratas yang belum memiliki komentar keranjang
+    for r in hasil:
+        if sudah_ada_komentar_keranjang(yt, r["id"]):
+            status_map[r["id"]] = "✅ Sudah ada komentar"
+        elif len(komentar_baru) < MAX_KOMENTAR_BARU_PER_JALAN:
             try:
                 yt.commentThreads().insert(
                     part="snippet",
@@ -172,26 +192,3 @@ def main():
                                     "textOriginal": r["komentar"]
                                 }
                             }
-                        }
-                    }
-                ).execute()
-                status_komen = "🆕 Komentar terkirim (Tap Pin!)"
-                time.sleep(4)
-            except HttpError as e:
-                status_komen = f"⚠️ Gagal komentar ({e.resp.status})"
-
-        pesan.append(
-            f"{idx}. <b>{html.escape(r['judul'][:48])}</b>\n"
-            f"   📈 {r['views']:,} views ({r['vpj']} views/jam)\n"
-            f"   🛒 <code>{html.escape(r['produk'])}</code>\n"
-            f"   💬 {status_komen}\n"
-            f"   🔗 https://youtu.be/{r['id']}\n"
-        )
-
-    laporan = "\n".join(pesan)
-    print(laporan)
-    kirim_telegram(laporan)
-
-
-if __name__ == "__main__":
-    main()
