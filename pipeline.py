@@ -663,6 +663,10 @@ def scan_local_clips(proj_dir: str, work_dir: str, extract_frames: bool = True) 
     return clips
 
 
+def _is_news_image_name(name: str) -> bool:
+    return bool(re.match(r"^(?:(?:01|02)_)?berita_.*\.(?:png|jpg)$", name.lower()))
+
+
 def _gemini_vision_label(frames: List[str], clip_name: str):
     return None
 
@@ -982,12 +986,14 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     sfx_events.sort()
 
     clips = [c for c in scan_local_clips(proj_dir, work_dir, extract_frames=False) if not any(ex in c["name"].lower() for ex in excluded)]
-    vox_news_sources = {
+    news_image_sources = {
         clip["key"]: clip["path"]
         for clip in clips
+        if clip.get("is_img") and _is_news_image_name(clip.get("name", ""))
+    }
+    vox_news_sources = {
+        key: path for key, path in news_image_sources.items()
         if theme_name == "vox"
-        and clip.get("is_img")
-        and re.match(r"^(?:01_)?berita_.*\.png$", clip.get("name", "").lower())
     }
     assert clips, "Tidak ada klip B-roll tersisa untuk dirender!"
     clips = prepare_still_clips(clips, work_dir)
@@ -1063,7 +1069,9 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
             order = unused_order
         for relax in (0.0, 0.5, 0.8, 1.0):
             for c in order:
-                if c["dur"] < d_seg + 0.4: continue
+                if not c.get("is_img") and not c.get("still") and c["dur"] < d_seg + 0.4: continue
+                if c.get("is_img") or c.get("still"):
+                    return c, 0.0, False
                 grid = list(np.arange(0, c["dur"] - d_seg - 0.3, 0.5))
                 if not grid: continue
                 k0 = next((k for k, s in enumerate(grid) if s >= ptr[c["key"]]), 0)
@@ -1115,14 +1123,16 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
 
     def render_shot(s: dict) -> str:
         c, fr = s["clip"], s["frames"]
+        is_news_image = c["key"] in news_image_sources
         out_p = os.path.join(shots_dir, f"s{s['i']:03d}.mp4")
         kin = cut_kind(s["i"] - 1) if s["i"] > 0 else None
         kout = cut_kind(s["i"]) if s["i"] < n_sh - 1 else None
         still = bool(c.get("still"))
         drift = 0.0 if still else DRIFT
         pre = ["-stream_loop", "-1"] if s["loop"] else []
-        if c["is_img"]: pre = ["-loop", "1"]
-        base = ["ffmpeg", "-y", "-v", "error"] + pre + ["-ss", f"{s['ss']:.3f}", "-t", f"{s['dur'] + 0.4:.3f}", "-i", c["path"], "-an"]
+        input_path = news_image_sources.get(c["key"], c["path"])
+        if c["is_img"] or is_news_image: pre = ["-loop", "1"]
+        base = ["ffmpeg", "-y", "-v", "error"] + pre + ["-ss", f"{s['ss']:.3f}", "-t", f"{s['dur'] + 0.4:.3f}", "-i", input_path, "-an"]
         out = ["-frames:v", str(fr), "-r", "30", "-c:v", "libx264", "-crf", "16", "-preset", "ultrafast", "-pix_fmt", "yuv420p", out_p]
 
         if IS_LONG:
@@ -1134,7 +1144,18 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
                 vf = f"fps=30,{g}scale={scale_up_w}:{scale_up_h}:force_original_aspect_ratio=increase,crop={scale_up_w}:{scale_up_h},{motion_filter(fr, drift, kin, kout)},format=yuv420p"
                 sh(base + ["-vf", vf] + out)
         else:
-            if c.get("vertical", True):
+            if is_news_image:
+                fc = (
+                    f"[0:v]split=2[a][b];"
+                    f"[a]scale={W}:{H}:force_original_aspect_ratio=increase,"
+                    f"crop={W}:{H},boxblur=40:8,eq=brightness=-0.16[bg];"
+                    f"[b]scale=960:1920:force_original_aspect_ratio=decrease:flags=lanczos[fg];"
+                    f"[bg][fg]overlay=(W-w)/2:(H-h)/2:format=auto,"
+                    f"scale={scale_up_w}:{scale_up_h},"
+                    f"{motion_filter(fr, 0.0, kin, kout)},format=yuv420p[v]"
+                )
+                sh(base + ["-filter_complex", fc, "-map", "[v]"] + out)
+            elif c.get("vertical", True):
                 g = "" if still else f"{grade},"
                 vf = f"fps=30,{g}scale=1620:2880:force_original_aspect_ratio=increase,crop=1620:2880,{motion_filter(fr, drift, kin, kout)},format=yuv420p"
                 sh(base + ["-vf", vf] + out)
@@ -1187,7 +1208,8 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
             source_path = vox_news_sources.get(clip["key"])
             if not source_path:
                 continue
-            public_name = f"vox_news_{index:03d}.png"
+            extension = os.path.splitext(source_path)[1].lower()
+            public_name = f"vox_news_{index:03d}{extension}"
             shutil.copy2(
                 source_path,
                 os.path.join(remo_dir, "public", public_name),

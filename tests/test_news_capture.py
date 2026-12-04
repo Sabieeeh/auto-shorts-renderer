@@ -3,6 +3,7 @@ import io
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
@@ -14,6 +15,9 @@ from news_capture import (
     _fetch_search_page,
     _is_indonesian_article,
     _is_indonesian_news_host,
+    _is_article_url,
+    _entry_is_recent,
+    _published_date_is_recent,
     _prioritize_entries,
     _query_variants,
     _slug_keyword,
@@ -57,7 +61,17 @@ class NewsCaptureTests(unittest.TestCase):
     def test_query_drops_headline_fillers_and_currency_noise(self):
         self.assertEqual(
             _extract_keyword("[HOOK: DOLAR SEMPAT RP 16.000, WARGA HEBOH]"),
-            "DOLAR",
+            "DOLAR 16.000",
+        )
+
+    def test_query_preserves_important_formatted_and_plain_numbers(self):
+        self.assertEqual(
+            _extract_keyword("[HOOK: Harga dolar mencapai 18.800 rupiah hari ini]"),
+            "Harga dolar 18.800",
+        )
+        self.assertEqual(
+            _extract_keyword("[HOOK: Kurs dolar tembus 18800 rupiah]"),
+            "Kurs dolar 18800",
         )
 
     def test_news_opt_out_tags(self):
@@ -100,6 +114,55 @@ class NewsCaptureTests(unittest.TestCase):
         self.assertTrue(_is_indonesian_news_host("portal.example.id"))
         self.assertTrue(_is_indonesian_article(indonesian))
         self.assertFalse(_is_indonesian_article(source_mismatch))
+
+    def test_rejects_non_article_archive_and_search_paths(self):
+        for path in (
+            "/tag/dolar",
+            "/tags/dolar",
+            "/indeks/ekonomi",
+            "/index/ekonomi",
+            "/topik/dolar",
+            "/topic/dolar",
+            "/category/ekonomi",
+            "/search?q=dolar",
+            "/video/dolar",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(_is_article_url(f"https://kompas.com{path}"))
+        self.assertTrue(_is_article_url("https://kompas.com/ekonomi/123-dolar"))
+
+    def test_rejects_rss_entries_older_than_seven_days(self):
+        now = datetime(2026, 12, 4, 12, tzinfo=timezone.utc)
+        recent = {
+            "published_parsed": (now - timedelta(days=6)).timetuple(),
+        }
+        old_published_but_recent_updated = {
+            "published_parsed": (now - timedelta(days=9)).timetuple(),
+            "updated_parsed": (now - timedelta(days=1)).timetuple(),
+        }
+        old_updated = {
+            "updated_parsed": (now - timedelta(days=8)).timetuple(),
+        }
+
+        self.assertTrue(_entry_is_recent(recent, now))
+        self.assertFalse(_entry_is_recent(old_published_but_recent_updated, now))
+        self.assertFalse(_entry_is_recent(old_updated, now))
+
+    def test_rejects_old_article_page_published_dates(self):
+        now = datetime(2026, 12, 4, 12, tzinfo=timezone.utc)
+        self.assertTrue(
+            _published_date_is_recent(
+                (now - timedelta(days=6)).isoformat(),
+                now,
+            )
+        )
+        self.assertFalse(
+            _published_date_is_recent(
+                (now - timedelta(days=8)).isoformat(),
+                now,
+            )
+        )
+        self.assertTrue(_published_date_is_recent("", now))
 
     def test_feed_fetch_logs_http_status_and_content_size(self):
         requests_module = ModuleType("requests")
@@ -168,6 +231,33 @@ class NewsCaptureTests(unittest.TestCase):
             "title": "Gempa besar di Jakarta",
             "link": "https://www.antaranews.com/berita/123/gempa-jakarta",
         }])
+
+    def test_direct_search_filters_archive_links(self):
+        requests_module = ModuleType("requests")
+        requests_module.get = lambda *_args, **_kwargs: SimpleNamespace(
+            status_code=200,
+            content=b"html page",
+            text=(
+                '<a href="/tag/dolar">Dolar Indonesia</a>'
+                '<a href="/berita/123/dolar">Dolar Indonesia</a>'
+            ),
+            url="https://www.antaranews.com/search?q=dolar",
+            raise_for_status=lambda: None,
+        )
+        with patch.dict(sys.modules, {"requests": requests_module}):
+            articles = _fetch_search_page(
+                "https://www.antaranews.com/search?q=dolar",
+                "dolar",
+                "Antara",
+            )
+
+        self.assertEqual(
+            articles,
+            [{
+                "title": "Dolar Indonesia",
+                "link": "https://www.antaranews.com/berita/123/dolar",
+            }],
+        )
 
     def test_article_matches_on_one_core_keyword_with_at_least_four_letters(self):
         self.assertTrue(
@@ -558,10 +648,8 @@ class NewsCaptureTests(unittest.TestCase):
                     "02_berita_gempa_besar_jakarta.png",
                 ],
             )
-            self.assertEqual(
-                fake_browser.context_options["viewport"],
-                {"width": 1080, "height": 1350},
-            )
+            self.assertEqual(fake_browser.context_options["viewport"], {"width": 430, "height": 760})
+            self.assertEqual(fake_browser.context_options["device_scale_factor"], 2.5)
             self.assertEqual(fake_browser.context_options["locale"], "id-ID")
             self.assertEqual(fake_browser.context_options["timezone_id"], "Asia/Jakarta")
             self.assertEqual(
@@ -632,7 +720,11 @@ class NewsCaptureTests(unittest.TestCase):
         )
 
         fake_entries = [
-                {"title": "Article", "link": "https://example.org/article"}
+                {
+                    "title": "Article",
+                    "link": "https://www.kompas.com/article",
+                    "source": {"href": "https://www.kompas.com"},
+                }
         ]
         playwright_module = ModuleType("playwright")
         playwright_module.__path__ = []

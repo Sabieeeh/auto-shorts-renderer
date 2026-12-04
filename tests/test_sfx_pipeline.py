@@ -14,6 +14,17 @@ SFX_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "public", "sf
 
 
 class RealSfxPipelineTests(unittest.TestCase):
+    def test_news_image_names_accept_png_and_jpg_prefix_variants(self):
+        for name in (
+            "berita_kurs.png",
+            "01_berita_kurs.png",
+            "02_berita_kurs.jpg",
+        ):
+            with self.subTest(name=name):
+                self.assertTrue(pipeline._is_news_image_name(name))
+        self.assertFalse(pipeline._is_news_image_name("news_berita_kurs.png"))
+        self.assertFalse(pipeline._is_news_image_name("berita_kurs.webp"))
+
     def test_real_sfx_files_decode_and_mix_at_event_time(self):
         decoded = load_sfx_segment(os.path.join(SFX_DIR, "thud.mp3"))
 

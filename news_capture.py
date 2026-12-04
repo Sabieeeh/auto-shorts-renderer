@@ -3,6 +3,7 @@
 import os
 import re
 import unicodedata
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from typing import Any, Callable, Optional
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
@@ -24,6 +25,7 @@ _QUERY_STOPWORDS = {
     "sempat", "rp", "rupiah", "geger", "viral", "heboh", "ternyata",
     "langsung", "tetap", "tenang", "jagat", "maya", "warga",
     "masyarakat", "kota", "indonesia",
+    "mencapai",
 }
 
 _TRUSTED_DOMAINS = (
@@ -93,16 +95,33 @@ def _extract_keyword(transcript: str) -> str:
     source = _extract_tag(transcript, "HOOK")
     if source is None:
         source = next((line for line in transcript.splitlines() if line.strip()), "")
-    words = _clean_query_text(source).split()
+    source = re.sub(r"<[^>]*>|\[[^\]]*\]", " ", source).replace("_", " ")
+    words = re.findall(
+        r"\d{1,3}(?:[.,]\d{3})+|\d+|[^\W\d_]+",
+        source,
+        flags=re.UNICODE,
+    )
     keywords = [
         word for word in words
         if (
-            len(word) > 1
-            and any(character.isalpha() for character in word)
+            (
+                len(word) > 1 and any(character.isalpha() for character in word)
+                or word.isdigit() or bool(re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", word))
+            )
             and word.lower() not in _QUERY_STOPWORDS
         )
     ]
-    return " ".join(keywords[:3])
+    selected = keywords[:3]
+    important_number = next(
+        (
+            word for word in keywords
+            if word.isdigit() or re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", word)
+        ),
+        None,
+    )
+    if important_number and important_number not in selected:
+        selected = keywords[:2] + [important_number]
+    return " ".join(selected)
 
 
 def is_news_disabled(transcript: str) -> bool:
@@ -138,6 +157,43 @@ def _slug_keyword(keyword: str) -> str:
     return slug[:80].rstrip("_") or "berita"
 
 
+def _is_article_url(url: str) -> bool:
+    path = urlparse(url).path.lower()
+    return not re.search(
+        r"/(?:tags?|indeks|index|topik|topic|category|search|video)(?:/|$)",
+        path,
+    )
+
+
+def _entry_is_recent(entry: Any, now: Optional[datetime] = None) -> bool:
+    for field in ("published_parsed", "updated_parsed"):
+        parsed_date = entry.get(field)
+        if not parsed_date:
+            continue
+        try:
+            published_at = datetime(*parsed_date[:6], tzinfo=timezone.utc)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        break
+    else:
+        return True
+    current_time = now or datetime.now(timezone.utc)
+    return current_time - published_at <= timedelta(days=7)
+
+
+def _published_date_is_recent(value: Any, now: Optional[datetime] = None) -> bool:
+    if not value:
+        return True
+    try:
+        published_at = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        if published_at.tzinfo is None:
+            published_at = published_at.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return True
+    current_time = now or datetime.now(timezone.utc)
+    return current_time - published_at.astimezone(timezone.utc) <= timedelta(days=7)
+
+
 def _is_indonesian_news_host(hostname: str) -> bool:
     host = hostname.lower().rstrip(".")
     return (
@@ -150,7 +206,7 @@ def _is_indonesian_news_host(hostname: str) -> bool:
 def _is_indonesian_article(entry: Any) -> bool:
     link = _extract_article_url(str(entry.get("link", "")))
     link_host = (urlparse(link).hostname or "").lower()
-    if not _is_indonesian_news_host(link_host):
+    if not _is_indonesian_news_host(link_host) or not _is_article_url(link):
         return False
 
     source = entry.get("source") or {}
@@ -180,7 +236,10 @@ def _prioritize_entries(entries: list[Any]) -> list[Any]:
         return (0 if trusted else 1, index)
 
     ranked = sorted(
-        (item for item in enumerate(entries) if _is_indonesian_article(item[1])),
+        (
+            item for item in enumerate(entries)
+            if _is_indonesian_article(item[1]) and _entry_is_recent(item[1])
+        ),
         key=priority,
     )
     return [entry for _, entry in ranked]
@@ -283,10 +342,7 @@ def _fetch_search_page(url: str, query: str, label: str) -> list[dict[str, str]]
         for href, title in parser.results:
             article_url = urljoin(response.url, href)
             host = (urlparse(article_url).hostname or "").lower()
-            if not _is_indonesian_news_host(host):
-                continue
-            path = urlparse(article_url).path.lower()
-            if any(part in path for part in ("/search", "/tag/", "/category/", "/rss", "/video/")):
+            if not _is_indonesian_news_host(host) or not _is_article_url(article_url):
                 continue
             entry = {"title": title, "link": article_url}
             if _article_matches_keyword(entry, query):
@@ -366,6 +422,7 @@ def capture_news_screenshots(
                 for entry in entries
                 if entry.get("link") and entry.get("title")
                 and _is_indonesian_article(entry)
+                and _entry_is_recent(entry)
             ]
             if not articles:
                 entries = _fetch_feed(google_url, "Google News")
@@ -373,6 +430,7 @@ def capture_news_screenshots(
                     entry for entry in entries
                     if entry.get("link") and entry.get("title")
                     and _is_indonesian_article(entry)
+                    and _entry_is_recent(entry)
                 ]
             if not articles:
                 print("[news] RSS pencarian kosong/terblokir; mencoba RSS media Indonesia.")
@@ -384,6 +442,7 @@ def capture_news_screenshots(
                         if entry.get("link")
                         and entry.get("title")
                         and _is_indonesian_article(entry)
+                        and _entry_is_recent(entry)
                         and _article_matches_keyword(entry, query)
                     )
                 articles = direct_entries
@@ -414,7 +473,8 @@ def capture_news_screenshots(
             try:
                 version = re.sub(r"[^0-9.]", "", browser.version) or "131.0.0.0"
                 context = browser.new_context(
-                    viewport={"width": 1080, "height": 1350},
+                    viewport={"width": 430, "height": 760},
+                    device_scale_factor=2.5,
                     user_agent=(
                         "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) "
                         "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -459,7 +519,10 @@ def capture_news_screenshots(
                         page.locator("h1").first.wait_for(state="visible", timeout=10000)
                         page_language = page.evaluate("""() => ({
                             lang: document.documentElement.lang || "",
-                            text: document.body ? document.body.innerText : ""
+                            text: document.body ? document.body.innerText : "",
+                            published: document.querySelector(
+                                'meta[property="article:published_time"], meta[name="article:published_time"]'
+                            )?.content || document.querySelector("time[datetime]")?.dateTime || ""
                         })""")
                         language = str(page_language.get("lang", "")).strip().lower()
                         if language and not language.startswith("id"):
@@ -469,6 +532,12 @@ def capture_news_screenshots(
                             print(
                                 f"[news] Peringatan: bahasa artikel bukan Indonesia "
                                 f"(lang={language!r}, teks={excerpt!r}); dilewati."
+                            )
+                            continue
+                        if not _published_date_is_recent(page_language.get("published")):
+                            print(
+                                f"[news] Peringatan: artikel lebih lama dari 7 hari "
+                                f"(terbit={page_language.get('published')!r}); dilewati."
                             )
                             continue
                     except PlaywrightTimeoutError as error:
