@@ -7,9 +7,12 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
 from news_capture import (
+    _extract_article_url,
     _extract_keyword,
     _fetch_feed,
+    _fetch_search_page,
     _prioritize_entries,
+    _query_variants,
     _slug_keyword,
     capture_news_screenshots,
 )
@@ -21,12 +24,39 @@ class NewsCaptureTests(unittest.TestCase):
             "Judul awal\n[HOOK: [BOLD]Gempa[/BOLD] besar di Jakarta!]"
         )
 
-        self.assertEqual(keyword, "Gempa besar di Jakarta")
+        self.assertEqual(keyword, "Gempa besar Jakarta")
 
     def test_uses_first_nonempty_line_when_hook_is_absent(self):
         self.assertEqual(
             _extract_keyword("\n[SCENE] Banjir di Bandung — update terbaru"),
-            "Banjir di Bandung update terbaru",
+            "Banjir Bandung",
+        )
+
+    def test_news_tag_has_priority_over_hook(self):
+        self.assertEqual(
+            _extract_keyword("[HOOK: Banjir Jakarta]\n[NEWS: Bank Indonesia suku bunga]"),
+            "Bank Indonesia suku bunga",
+        )
+
+    def test_query_variants_make_two_word_fallback(self):
+        self.assertEqual(
+            _query_variants("[HOOK: Harga beras naik tajam di Jakarta?"),
+            ["Harga beras naik", "Harga beras"],
+        )
+
+    def test_query_filters_channel_and_irrelevant_context(self):
+        self.assertEqual(
+            _extract_keyword("[HOOK: Baduy dan kondisi ekonomi nasional terkini?]"),
+            "kondisi ekonomi nasional",
+        )
+
+    def test_extracts_original_url_from_bing_click_redirect(self):
+        self.assertEqual(
+            _extract_article_url(
+                "https://www.bing.com/news/apiclick.aspx?url="
+                "https%3A%2F%2Fwww.antaranews.com%2Fberita%2F123"
+            ),
+            "https://www.antaranews.com/berita/123",
         )
 
     def test_slug_is_lowercase_and_underscore_separated(self):
@@ -46,14 +76,22 @@ class NewsCaptureTests(unittest.TestCase):
 
     def test_feed_fetch_logs_http_status_and_content_size(self):
         requests_module = ModuleType("requests")
-        requests_module.get = lambda *_args, **_kwargs: SimpleNamespace(
-            status_code=200,
-            content=b"<rss>feed</rss>",
-            raise_for_status=lambda: None,
-        )
+        request_calls = []
+
+        def fake_get(url, **kwargs):
+            request_calls.append((url, kwargs))
+            return SimpleNamespace(
+                status_code=200,
+                content=b"<rss>feed</rss>",
+                text="<rss>feed</rss>",
+                url=url,
+                raise_for_status=lambda: None,
+            )
+
+        requests_module.get = fake_get
         feedparser_module = ModuleType("feedparser")
         feedparser_module.parse = lambda content: SimpleNamespace(
-            bozo=False, entries=[{"title": content.decode()}]
+            bozo=False, entries=[{"title": content}]
         )
         output = io.StringIO()
         with (
@@ -68,6 +106,67 @@ class NewsCaptureTests(unittest.TestCase):
         self.assertEqual(result, [{"title": "<rss>feed</rss>"}])
         self.assertIn("URL yang dicoba (test feed): https://example.org/rss", output.getvalue())
         self.assertIn("status HTTP 200, ukuran 15 bytes", output.getvalue())
+        self.assertEqual(request_calls[0][1]["timeout"], 10)
+        self.assertEqual(
+            request_calls[0][1]["headers"]["User-Agent"],
+            "Mozilla/5.0 (compatible; auto-shorts-renderer/1.0)",
+        )
+
+    def test_direct_portal_search_extracts_matching_article_link(self):
+        requests_module = ModuleType("requests")
+        requests_module.get = lambda *_args, **_kwargs: SimpleNamespace(
+            status_code=200,
+            content=b"html page",
+            text=(
+                '<a href="/berita/123/gempa-jakarta">Gempa besar di Jakarta</a>'
+                '<a href="/search?q=gempa">Gempa search page</a>'
+            ),
+            url="https://www.antaranews.com/search?q=gempa",
+            raise_for_status=lambda: None,
+        )
+        output = io.StringIO()
+        with (
+            patch.dict(sys.modules, {"requests": requests_module}),
+            contextlib.redirect_stdout(output),
+        ):
+            articles = _fetch_search_page(
+                "https://www.antaranews.com/search?q=gempa",
+                "Gempa Jakarta",
+                "Antara",
+            )
+
+        self.assertEqual(articles, [{
+            "title": "Gempa besar di Jakarta",
+            "link": "https://www.antaranews.com/berita/123/gempa-jakarta",
+        }])
+
+    def test_shorter_query_is_tried_before_reporting_failure(self):
+        attempted_urls = []
+        failures = []
+
+        def empty_feed(url, _label):
+            attempted_urls.append(url)
+            return []
+
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as transcript:
+            transcript.write("[HOOK: Harga beras naik tajam]")
+            transcript.flush()
+            with (
+                patch("news_capture._fetch_feed", side_effect=empty_feed),
+                patch("news_capture._search_direct_portals", return_value=[]),
+            ):
+                result = capture_news_screenshots(
+                    transcript.name,
+                    tempfile.gettempdir(),
+                    on_failure=lambda query, reason: failures.append((query, reason)),
+                )
+
+        self.assertEqual(result, [])
+        self.assertTrue(any("q=Harga%20beras%20naik" in url for url in attempted_urls))
+        self.assertTrue(any("q=Harga%20beras&format=rss" in url for url in attempted_urls))
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(failures[0][0], "Harga beras")
+        self.assertIn("tidak menemukan artikel", failures[0][1])
 
     def test_rss_failure_returns_empty_list_and_warning(self):
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as transcript:
@@ -85,7 +184,7 @@ class NewsCaptureTests(unittest.TestCase):
                 result = capture_news_screenshots(transcript.name, tempfile.gettempdir())
 
         self.assertEqual(result, [])
-        self.assertIn("[news] Peringatan:", output.getvalue())
+        self.assertIn("[news] Gagal mencari berita", output.getvalue())
 
     def test_direct_media_fallback_matches_query_and_returns_article_details(self):
         class FakePage:
@@ -108,10 +207,17 @@ class NewsCaptureTests(unittest.TestCase):
                     screenshot_file.write(b"x" * 25000)
 
         fake_page = FakePage()
-        fake_browser = SimpleNamespace(
-            new_page=lambda **_kwargs: fake_page,
-            close=lambda: None,
-        )
+
+        class FakeBrowser:
+            version = "131.0.0.0"
+
+            def new_context(self, **_kwargs):
+                return SimpleNamespace(new_page=lambda: fake_page)
+
+            def close(self):
+                pass
+
+        fake_browser = FakeBrowser()
         fake_playwright = SimpleNamespace(
             chromium=SimpleNamespace(launch=lambda **_kwargs: fake_browser)
         )
@@ -218,26 +324,37 @@ class NewsCaptureTests(unittest.TestCase):
             def screenshot(self, path, **_kwargs):
                 self.screenshot_count += 1
                 with open(path, "wb") as screenshot_file:
-                    size = 24999 if self.screenshot_count == 1 else 25000
+                    size = 14999 if self.screenshot_count == 1 else 15000
                     screenshot_file.write(b"x" * size)
+
+        class FakeContext:
+            def __init__(self, browser):
+                self.browser = browser
+
+            def new_page(self):
+                return self.browser.page
 
         class FakeBrowser:
             def __init__(self):
                 self.page = FakePage()
-                self.viewport = None
+                self.version = "131.0.0.0"
+                self.context_options = {}
+                self.launch_options = {}
 
-            def new_page(self, **kwargs):
-                self.viewport = kwargs["viewport"]
-                return self.page
+            def new_context(self, **kwargs):
+                self.context_options = kwargs
+                return FakeContext(self)
+
+            def launch(self, **kwargs):
+                self.launch_options = kwargs
+                return self
 
             def close(self):
                 pass
 
         class FakePlaywrightContext:
             def __init__(self, browser):
-                self.chromium = SimpleNamespace(
-                    launch=lambda **_kwargs: browser
-                )
+                self.chromium = SimpleNamespace(launch=browser.launch)
 
             def __enter__(self):
                 return self
@@ -298,7 +415,21 @@ class NewsCaptureTests(unittest.TestCase):
                     "02_berita_gempa_besar_jakarta.png",
                 ],
             )
-            self.assertEqual(fake_browser.viewport, {"width": 1080, "height": 1350})
+            self.assertEqual(
+                fake_browser.context_options["viewport"],
+                {"width": 1080, "height": 1350},
+            )
+            self.assertEqual(fake_browser.context_options["locale"], "id-ID")
+            self.assertEqual(fake_browser.context_options["timezone_id"], "Asia/Jakarta")
+            self.assertEqual(
+                fake_browser.context_options["extra_http_headers"],
+                {"Accept-Language": "id-ID,id;q=0.9"},
+            )
+            self.assertIn("Chrome/131.0.0.0", fake_browser.context_options["user_agent"])
+            self.assertEqual(
+                fake_browser.launch_options["args"],
+                ["--disable-blink-features=AutomationControlled"],
+            )
             self.assertEqual(
                 [call[0] for call in fake_browser.page.goto_calls],
                 [
@@ -343,7 +474,10 @@ class NewsCaptureTests(unittest.TestCase):
 
         fake_page = FakePage()
         fake_browser = SimpleNamespace(
-            new_page=lambda **_kwargs: fake_page,
+            version="131.0.0.0",
+            new_context=lambda **_kwargs: SimpleNamespace(
+                new_page=lambda: fake_page
+            ),
             close=lambda: None,
         )
         fake_playwright = SimpleNamespace(

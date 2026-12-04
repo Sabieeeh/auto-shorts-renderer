@@ -3,8 +3,9 @@
 import os
 import re
 import unicodedata
+from html.parser import HTMLParser
 from typing import Any, Callable, Optional
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 
 _DIRECT_FEEDS = (
     "https://www.cnbcindonesia.com/rss",
@@ -15,6 +16,9 @@ _DIRECT_FEEDS = (
 _QUERY_STOPWORDS = {
     "ada", "akan", "atau", "bahwa", "dan", "dari", "di", "dengan", "ini",
     "itu", "ke", "karena", "para", "pada", "saat", "sebagai", "yang",
+    "apa", "apakah", "bagaimana", "mengapa", "kenapa", "terbaru", "hari",
+    "ini", "video", "channel", "kanal", "resmi", "update", "berita",
+    "youtube", "tiktok", "shorts", "short", "auto", "renderer", "baduy",
 }
 
 _TRUSTED_DOMAINS = (
@@ -24,6 +28,7 @@ _TRUSTED_DOMAINS = (
     "cnnindonesia.com",
     "cnbcindonesia.com",
     "antara.com",
+    "antaranews.com",
 )
 _TRUSTED_SOURCE_NAMES = (
     "kompas",
@@ -35,28 +40,64 @@ _TRUSTED_SOURCE_NAMES = (
 )
 
 
-def _extract_keyword(transcript: str) -> str:
-    hook = re.search(r"\[HOOK\s*:\s*", transcript, re.IGNORECASE)
-    if hook:
-        start = hook.end()
-        depth = 0
-        end = start
-        while end < len(transcript):
-            if transcript[end] == "[":
-                depth += 1
-            elif transcript[end] == "]":
-                if depth == 0:
-                    break
-                depth -= 1
-            end += 1
-        source = transcript[start:end]
-    else:
-        source = next((line for line in transcript.splitlines() if line.strip()), "")
+def _extract_tag(transcript: str, tag_name: str) -> Optional[str]:
+    match = re.search(rf"\[{re.escape(tag_name)}\s*:\s*", transcript, re.IGNORECASE)
+    if not match:
+        return None
 
-    source = re.sub(r"<[^>]*>|\[[^\]]*\]", " ", source)
-    source = source.replace("_", " ")
-    source = re.sub(r"[^\w\s]", " ", source, flags=re.UNICODE)
-    return " ".join(source.split())[:160].strip()
+    start = match.end()
+    depth = 0
+    end = start
+    while end < len(transcript):
+        if transcript[end] == "[":
+            depth += 1
+        elif transcript[end] == "]":
+            if depth == 0:
+                break
+            depth -= 1
+        end += 1
+    return transcript[start:end]
+
+
+def _clean_query_text(text: str) -> str:
+    text = re.sub(r"<[^>]*>|\[[^\]]*\]", " ", text)
+    text = text.replace("_", " ")
+    return " ".join(re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE).split())
+
+
+def _extract_keyword(transcript: str) -> str:
+    news_tag = _extract_tag(transcript, "NEWS")
+    if news_tag is not None:
+        return _clean_query_text(news_tag)[:160].strip()
+
+    source = _extract_tag(transcript, "HOOK")
+    if source is None:
+        source = next((line for line in transcript.splitlines() if line.strip()), "")
+    words = _clean_query_text(source).split()
+    keywords = [
+        word for word in words
+        if len(word) > 1 and word.lower() not in _QUERY_STOPWORDS
+    ]
+    return " ".join(keywords[:3])
+
+
+def _query_variants(transcript: str) -> list[str]:
+    primary = _extract_keyword(transcript)
+    if not primary:
+        return []
+    primary_tokens = primary.split()
+    fallback = " ".join(primary_tokens[:2])
+    return [primary] if fallback.lower() == primary.lower() else [primary, fallback]
+
+
+def _extract_article_url(url: str) -> str:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host == "bing.com" or host.endswith(".bing.com"):
+        original_url = parse_qs(parsed.query).get("url", [])
+        if original_url:
+            return unquote(original_url[0])
+    return url
 
 
 def _slug_keyword(keyword: str) -> str:
@@ -114,7 +155,7 @@ def _fetch_feed(url: str, label: str) -> list[Any]:
         response = requests.get(
             url,
             headers={"User-Agent": "Mozilla/5.0 (compatible; auto-shorts-renderer/1.0)"},
-            timeout=20,
+            timeout=10,
         )
         content = response.content
         print(
@@ -122,7 +163,7 @@ def _fetch_feed(url: str, label: str) -> list[Any]:
             f"ukuran {len(content)} bytes"
         )
         response.raise_for_status()
-        parsed = feedparser.parse(content)
+        parsed = feedparser.parse(response.text)
         if getattr(parsed, "bozo", False):
             print(
                 f"[news] Peringatan: RSS {label} gagal diparse: "
@@ -134,64 +175,187 @@ def _fetch_feed(url: str, label: str) -> list[Any]:
         return []
 
 
+class _SearchResultsParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.results: list[tuple[str, str]] = []
+        self._href: Optional[str] = None
+        self._text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        if tag.lower() == "a":
+            self._href = dict(attrs).get("href")
+            self._text = []
+
+    def handle_data(self, data: str) -> None:
+        if self._href is not None:
+            self._text.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "a" and self._href is not None:
+            title = " ".join(" ".join(self._text).split())
+            if title:
+                self.results.append((self._href, title))
+            self._href = None
+            self._text = []
+
+
+def _fetch_search_page(url: str, query: str, label: str) -> list[dict[str, str]]:
+    print(f"[news] URL yang dicoba ({label}): {url}")
+    try:
+        import requests
+
+        response = requests.get(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"},
+            timeout=10,
+        )
+        print(
+            f"[news] Pencarian {label}: status HTTP {response.status_code}, "
+            f"ukuran {len(response.content)} bytes"
+        )
+        response.raise_for_status()
+        parser = _SearchResultsParser()
+        parser.feed(response.text)
+        found: list[dict[str, str]] = []
+        for href, title in parser.results:
+            article_url = urljoin(response.url, href)
+            host = (urlparse(article_url).hostname or "").lower()
+            if not any(host == domain or host.endswith(f".{domain}") for domain in _TRUSTED_DOMAINS):
+                continue
+            path = urlparse(article_url).path.lower()
+            if any(part in path for part in ("/search", "/tag/", "/category/", "/rss", "/video/")):
+                continue
+            entry = {"title": title, "link": article_url}
+            if _article_matches_keyword(entry, query):
+                found.append(entry)
+        return found
+    except Exception as error:
+        print(f"[news] Peringatan: pencarian {label} gagal: {type(error).__name__}: {error}")
+        return []
+
+
+def _search_direct_portals(query: str) -> list[dict[str, str]]:
+    encoded_query = quote(query, safe="")
+    portal_searches = (
+        (
+            f"https://www.antaranews.com/search?q={encoded_query}",
+            "Antara",
+        ),
+        (
+            f"https://www.cnbcindonesia.com/search?query={encoded_query}",
+            "CNBC Indonesia",
+        ),
+    )
+    results: list[dict[str, str]] = []
+    for url, label in portal_searches:
+        results.extend(_fetch_search_page(url, query, label))
+    return results
+
+
 def capture_news_screenshots(
     transkrip_path: str,
     output_dir: str,
     max_images: int = 2,
     on_capture: Optional[Callable[[str, str, str], None]] = None,
+    on_failure: Optional[Callable[[str, str], None]] = None,
 ) -> list[str]:
     created_paths: list[str] = []
+    keyword = ""
+
+    def report_failure(query: str, reason: str) -> None:
+        print(f"[news] Gagal mencari berita (query: '{query}'): {reason}")
+        if on_failure:
+            try:
+                on_failure(query, reason)
+            except Exception as callback_error:
+                print(
+                    f"[news] Peringatan: callback kegagalan gagal: "
+                    f"{type(callback_error).__name__}: {callback_error}"
+                )
+
     try:
         with open(transkrip_path, encoding="utf-8-sig") as transcript_file:
-            keyword = _extract_keyword(transcript_file.read())
-        if not keyword:
-            print("[news] Peringatan: kata kunci berita tidak ditemukan di transkrip.")
+            query_variants = _query_variants(transcript_file.read())
+        if not query_variants:
+            report_failure("", "tag [NEWS]/[HOOK] atau teks naskah tidak berisi kata kunci")
             return []
 
-        print(f"[news] Query berita: {keyword}")
-        bing_url = (
-            "https://www.bing.com/news/search?q="
-            f"{quote(keyword, safe='')}&format=rss"
-        )
-        google_url = (
-            "https://news.google.com/rss/search?q="
-            f"{quote(keyword, safe='')}&hl=id&gl=ID&ceid=ID:id"
-        )
-        entries = _fetch_feed(bing_url, "Bing News")
-        articles = [entry for entry in entries if entry.get("link") and entry.get("title")]
-        if not articles:
-            entries = _fetch_feed(google_url, "Google News")
+        articles: list[Any] = []
+        attempted_query = query_variants[0]
+        for query_index, query in enumerate(query_variants):
+            attempted_query = query
+            print(f"[news] Query berita {'utama' if query_index == 0 else 'cadangan'}: {query}")
+            bing_url = (
+                "https://www.bing.com/news/search?q="
+                f"{quote(query, safe='')}&format=rss"
+            )
+            google_url = (
+                "https://news.google.com/rss/search?q="
+                f"{quote(query, safe='')}&hl=id&gl=ID&ceid=ID:id"
+            )
+            entries = _fetch_feed(bing_url, "Bing News")
             articles = [
-                entry for entry in entries
+                {**entry, "link": _extract_article_url(str(entry.get("link", "")))}
+                for entry in entries
                 if entry.get("link") and entry.get("title")
             ]
-        if not articles:
-            print("[news] RSS pencarian kosong/terblokir; mencoba RSS media Indonesia.")
-            direct_entries: list[Any] = []
-            for feed_url in _DIRECT_FEEDS:
-                feed_entries = _fetch_feed(feed_url, urlparse(feed_url).netloc)
-                direct_entries.extend(
-                    entry for entry in feed_entries
-                    if entry.get("link")
-                    and entry.get("title")
-                    and _article_matches_keyword(entry, keyword)
-                )
-            articles = direct_entries
+            if not articles:
+                entries = _fetch_feed(google_url, "Google News")
+                articles = [
+                    entry for entry in entries
+                    if entry.get("link") and entry.get("title")
+                ]
+            if not articles:
+                print("[news] RSS pencarian kosong/terblokir; mencoba RSS media Indonesia.")
+                direct_entries: list[Any] = []
+                for feed_url in _DIRECT_FEEDS:
+                    feed_entries = _fetch_feed(feed_url, urlparse(feed_url).netloc)
+                    direct_entries.extend(
+                        entry for entry in feed_entries
+                        if entry.get("link")
+                        and entry.get("title")
+                        and _article_matches_keyword(entry, query)
+                    )
+                articles = direct_entries
+            if not articles:
+                articles = _search_direct_portals(query)
+            if articles:
+                break
+
         articles = _prioritize_entries(articles)
         if not articles:
-            print(f"[news] Peringatan: tidak ada berita ditemukan untuk '{keyword}'.")
+            report_failure(
+                attempted_query,
+                "RSS dan pencarian portal berita tidak menemukan artikel yang cocok",
+            )
             return []
 
         from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
         from playwright.sync_api import sync_playwright
 
         os.makedirs(output_dir, exist_ok=True)
-        slug = _slug_keyword(keyword)
+        slug = _slug_keyword(query_variants[0])
         image_limit = max(0, min(max_images, 2))
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=True)
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=["--disable-blink-features=AutomationControlled"],
+            )
             try:
-                page = browser.new_page(viewport={"width": 1080, "height": 1350})
+                version = re.sub(r"[^0-9.]", "", browser.version) or "131.0.0.0"
+                context = browser.new_context(
+                    viewport={"width": 1080, "height": 1350},
+                    user_agent=(
+                        "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        f"Chrome/{version} Mobile Safari/537.36"
+                    ),
+                    locale="id-ID",
+                    timezone_id="Asia/Jakarta",
+                    extra_http_headers={"Accept-Language": "id-ID,id;q=0.9"},
+                )
+                page = context.new_page()
                 for article in articles:
                     if len(created_paths) >= image_limit:
                         break
@@ -247,7 +411,7 @@ def capture_news_screenshots(
                         page.screenshot(path=image_path, type="png")
                         file_size = os.path.getsize(image_path)
                         print(f"[news] Screenshot {image_path}: {file_size} bytes")
-                        if file_size < 25000:
+                        if file_size < 15000:
                             os.remove(image_path)
                             print(
                                 f"[news] Peringatan: screenshot terlalu kecil, "
@@ -278,7 +442,10 @@ def capture_news_screenshots(
                 browser.close()
 
         if not created_paths:
-            print(f"[news] Peringatan: tidak ada screenshot berita valid untuk '{keyword}'.")
+            report_failure(
+                attempted_query,
+                "artikel ditemukan, tetapi halaman diblokir atau screenshot tidak valid",
+            )
         return created_paths
     except Exception as error:
         for path in created_paths:
@@ -287,5 +454,8 @@ def capture_news_screenshots(
                     os.remove(path)
             except OSError as cleanup_error:
                 print(f"[news] Peringatan: gagal membersihkan {path}: {cleanup_error}")
-        print(f"[news] Peringatan: gagal mengambil tangkapan layar berita: {error}")
+        report_failure(
+            keyword or (query_variants[0] if "query_variants" in locals() and query_variants else ""),
+            f"{type(error).__name__}: {error}",
+        )
         return []
