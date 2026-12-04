@@ -15,7 +15,7 @@ from drive_helper import (
     download_project_assets,
     upload_or_update_file,
 )
-from telegram_helper import send_message, send_message_long, send_approval_card
+from telegram_helper import send_message, send_message_long, send_photo, send_approval_card
 
 
 def _read_inputs() -> dict:
@@ -119,7 +119,46 @@ def main():
         assert audio_files and trx_files, f"File vo/transkrip tidak ditemukan di {folder_name}"
 
         from news_capture import capture_news_screenshots
-        capture_news_screenshots(trx_files[0], proj_dir)
+        news_previews: list[tuple[str, str, str]] = []
+        news_upload_failures: list[str] = []
+
+        def _save_news_capture(path: str, title: str, source_url: str) -> None:
+            news_previews.append((path, title, source_url))
+            try:
+                upload_or_update_file(
+                    drive, folder_id, path, os.path.basename(path), "image/png"
+                )
+            except Exception as error:
+                news_upload_failures.append(path)
+                print(f"[news] Peringatan: upload Drive gagal untuk {path}: {error}")
+
+        news_screenshots = capture_news_screenshots(
+            trx_files[0], proj_dir, on_capture=_save_news_capture
+        )
+        if not news_screenshots:
+            send_message(
+                chat_id,
+                "⚠️ Auto-screenshot berita tidak ditemukan / terblokir, memakai stok klip Drive",
+            )
+
+        def _send_news_previews() -> None:
+            if news_upload_failures:
+                send_message(
+                    chat_id,
+                    "⚠️ Sebagian screenshot berita gagal diunggah ke Drive; "
+                    "foto tetap dikirim ke chat, tetapi mungkin tidak tersedia saat render.",
+                )
+            for path, title, source_url in news_previews:
+                caption = (
+                    f"📰 <b>{html.escape(title)}</b>\n"
+                    f"🔗 {html.escape(source_url, quote=True)}"
+                )
+                if not send_photo(chat_id, path, caption):
+                    send_message(
+                        chat_id,
+                        f"⚠️ Pratinjau screenshot berita gagal dikirim: "
+                        f"<code>{html.escape(os.path.basename(path))}</code>",
+                    )
 
         raw_text = open(trx_files[0], "rb").read().decode("utf-8-sig")
 
@@ -203,6 +242,7 @@ def main():
             upload_or_update_file(drive, folder_id, state_path, "plan_state.json", "application/json")
 
             card_text = format_shotlist_card(shotlist, resolution)
+            _send_news_previews()
             send_message(chat_id, card_text)
 
             if mode == "plan":
@@ -247,9 +287,11 @@ def main():
         upload_or_update_file(drive, folder_id, state_path, "plan_state.json", "application/json")
 
         if mode == "plan":
+            _send_news_previews()
             send_approval_card(chat_id, state)
             return
 
+        _send_news_previews()
         send_message(chat_id, f"🚀 <b>Auto-render:</b> <code>{html.escape(folder_name)}</code> ({plan_mode})...")
 
     # ── CABANG 2: EDIT ─────────────────────────────────────────────────────
@@ -284,12 +326,6 @@ def main():
     # ── CABANG 3: RENDER ───────────────────────────────────────────────────
     elif mode == "render":
         download_project_assets(drive, folder_id, proj_dir, include_media=True)
-        trx_files = sorted(glob.glob(f"{proj_dir}/transkrip*"))
-        if trx_files:
-            from news_capture import capture_news_screenshots
-            capture_news_screenshots(trx_files[0], proj_dir)
-        else:
-            print("[news] Peringatan: transkrip tidak ditemukan; tangkapan layar berita dilewati.")
         assert os.path.exists(state_path), "plan_state.json belum ada."
         state = json.load(open(state_path, encoding="utf-8"))
 

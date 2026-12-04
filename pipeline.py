@@ -24,7 +24,6 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from scipy.io import wavfile
-from scipy.signal import butter, sosfilt
 
 import config as cfg
 import smart_parser
@@ -35,6 +34,7 @@ from audio_utils import (
     tighten_vo,
     measure,
     align_whisper,
+    load_sfx_segment,
 )
 
 # ── Re-export (kompatibilitas impor lama) ─────────────────────────────────
@@ -338,12 +338,12 @@ def lock_overlays(words: List[dict], overlays: List[dict],
     if hook_lines:
         extra.append({
             "type": "kinetic_typo", "at": 0.15, "lines": hook_lines,
-            "dur": 3.2 if IS_LONG else 2.8, "sfx": "hit", "_fixed": True,
+            "dur": 3.2 if IS_LONG else 2.8, "sfx": "thud", "_fixed": True,
         })
     if cta_text:
         extra.append({
             "type": "kinetic_typo", "at": max(0.0, dur - 3.2),
-            "lines": [cta_text], "dur": 3.0, "sfx": "hit",
+            "lines": [cta_text], "dur": 3.0, "sfx": "ding",
             "_fixed": True, "_is_cta": True,
         })
 
@@ -887,54 +887,26 @@ def apply_edit_command(state: dict, raw_cmd: str) -> dict:
     return state
 
 
-def _gen_sfx_hit(SR: int) -> np.ndarray:
-    n = int(0.25 * SR)
-    t = np.arange(n) / SR
-    rng = np.random.default_rng(7)
-    br = np.cumsum(rng.standard_normal(n))
-    br = br - np.linspace(br[0], br[-1], n)
-    br = br / (np.max(np.abs(br)) + 1e-9)
-    nz = sosfilt(butter(2, 500, "low", fs=SR, output="sos"), br) * np.exp(-t / 0.05)
-    hit = np.sin(2 * np.pi * 70 * t) * np.exp(-t / 0.06) * 0.8 + nz * 0.5
-    peak = np.max(np.abs(hit)) + 1e-9
-    return (hit / peak * 0.9 * (10 ** (cfg.SFX_GAIN_DB / 20))).astype(np.float32)
-
-
-def _gen_sfx_whoosh(SR: int) -> np.ndarray:
-    n = int(0.55 * SR)
-    t = np.arange(n) / SR
-    rng = np.random.default_rng(11)
-    noise = rng.standard_normal(n).astype(np.float32)
-    hp = sosfilt(butter(2, 1500, "high", fs=SR, output="sos"), noise).astype(np.float32)
-    env = (np.sin(np.pi * t / t[-1]) ** 1.4).astype(np.float32)
-    whoosh = hp * env
-    peak = np.max(np.abs(whoosh)) + 1e-9
-    return (whoosh / peak * 0.85 * (10 ** (cfg.SFX_GAIN_DB / 20))).astype(np.float32)
-
-
-def _gen_sfx_pop(SR: int) -> np.ndarray:
-    n = int(0.15 * SR)
-    t = np.arange(n) / SR
-    pop = np.sin(2 * np.pi * 850 * t) * np.exp(-t / 0.018)
-    click_n = int(0.003 * SR)
-    if click_n > 0:
-        pop[:click_n] += np.linspace(0.5, 0, click_n, dtype=np.float32)
-    peak = np.max(np.abs(pop)) + 1e-9
-    return (pop / peak * 0.9 * (10 ** (cfg.SFX_GAIN_DB / 20))).astype(np.float32)
-
-
 def _build_sfx_stem(sfx_events: List[tuple], dur: float, SR: int) -> np.ndarray:
-    stem = np.zeros(int(dur * SR) + SR, dtype=np.float32)
-    cache: Dict[str, np.ndarray] = {}
+    stem = np.zeros((int(dur * SR) + SR, 2), dtype=np.float32)
+    aliases = {"hit": "thud", "whoosh": "swipe"}
+    cache: Dict[str, Optional[np.ndarray]] = {}
     for t_ev, variant in sfx_events:
-        if variant not in cache:
-            if variant == "whoosh":
-                cache[variant] = _gen_sfx_whoosh(SR)
-            elif variant == "pop":
-                cache[variant] = _gen_sfx_pop(SR)
-            else:
-                cache[variant] = _gen_sfx_hit(SR)
-        seg = cache[variant]
+        filename = aliases.get(variant, variant)
+        if filename not in cache:
+            sfx_path = os.path.join(
+                os.path.dirname(__file__), "public", "sfx", f"{filename}.mp3"
+            )
+            try:
+                cache[filename] = load_sfx_segment(
+                    sfx_path, sample_rate=SR, gain_db=cfg.SFX_GAIN_DB
+                )
+            except Exception as error:
+                print(f"[sfx] Gagal membaca {filename}.mp3, dilewati: {error}")
+                cache[filename] = None
+        seg = cache[filename]
+        if seg is None:
+            continue
         st = int(t_ev * SR)
         if st < len(stem):
             end = min(st + len(seg), len(stem))
@@ -984,14 +956,14 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
         ovs.append({
             "type": "kinetic_typo", "t0": hook_t0,
             "t1": min(dur, hook_t0 + (3.2 if IS_LONG else 2.8)),
-            "lines": hook_lines, "sfx": "hit", "_fixed": True,
+            "lines": hook_lines, "sfx": "thud", "_fixed": True,
         })
     if cta_text:
         cta_t0 = max(0.0, dur - 3.2)
         ovs.append({
             "type": "kinetic_typo", "t0": cta_t0,
             "t1": min(dur, cta_t0 + 3.0), "lines": [cta_text],
-            "sfx": "hit", "_fixed": True, "_is_cta": True,
+            "sfx": "ding", "_fixed": True, "_is_cta": True,
         })
     ovs.sort(key=lambda overlay: (overlay["t0"], not bool(overlay.get("_fixed"))))
 
@@ -1099,6 +1071,14 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
         used[c["key"]].append((ss, ss + d_seg))
         ptr[c["key"]] = ss + d_seg
         shots.append({"i": i, "clip": c, "ss": ss, "dur": d_seg, "frames": fr, "t": bounds[i] / FPS, "loop": loop})
+
+    for shot in shots:
+        if shot["i"] == 0:
+            if shot["clip"].get("still"):
+                sfx_events.append((shot["t"], "shutter"))
+        else:
+            transition_sfx = "shutter" if shot["clip"].get("still") else "swipe"
+            sfx_events.append((shot["t"], transition_sfx))
 
     shots_dir = os.path.join(work_dir, "shots")
     os.makedirs(shots_dir, exist_ok=True)
@@ -1246,7 +1226,7 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     SR = 48000
     stem = _build_sfx_stem(sfx_events, dur, SR)
     stem_wav = os.path.join(work_dir, "SFX_stem.wav")
-    wavfile.write(stem_wav, SR, np.stack([stem, stem], 1).astype(np.float32))
+    wavfile.write(stem_wav, SR, stem.astype(np.float32))
 
     mix_wav = os.path.join(work_dir, "mix.wav")
     pan = "pan=stereo|c0=c0|c1=c0" if vo_info.get("ch", 1) == 1 else "pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1"

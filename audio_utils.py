@@ -10,6 +10,7 @@ FUNGSI PUBLIK:
   - measure(path)                              : ukur LUFS & true peak
   - _clean_script_text(raw)                    : bersihkan markdown/tag kasar
   - align_whisper(vo_path, clean_text, dur)    : alignment kata via faster-whisper
+  load_sfx_segment(path, sample_rate, gain_db): decode SFX file ke PCM stereo
 
 KONTRAK PENTING:
   `align_whisper` TIDAK melakukan cleaning teks. Caller WAJIB mengirim
@@ -18,7 +19,7 @@ KONTRAK PENTING:
   setelah pemanggilan pertama (kunci: nama model).
 
   Modul ini TIDAK meng-import `config.py` (kecuali konstanta FPS yang
-  tidak diperlukan). Semua fungsi murni stdlib + numpy + faster_whisper.
+  tidak diperlukan). Pemrosesan SFX memakai FFmpeg untuk decode ke PCM.
 ═══════════════════════════════════════════════════════════════════════════
 """
 
@@ -27,6 +28,7 @@ import re
 import json
 import difflib
 import subprocess
+import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -39,6 +41,38 @@ from scipy.io import wavfile
 
 _WHISPER_CACHE: Dict[str, Any] = {}
 """Cache model Whisper per nama model. Kunci: nama model ('small', 'base', dll)."""
+
+
+def load_sfx_segment(
+    path: str,
+    sample_rate: int = 48000,
+    gain_db: float = -16.0,
+) -> Optional[np.ndarray]:
+    """Decode an SFX file to stereo float PCM at the mixer's sample rate."""
+    if not os.path.exists(path):
+        print(f"[sfx] File tidak ditemukan, dilewati: {path}")
+        return None
+
+    fd, wav_path = tempfile.mkstemp(suffix=".wav")
+    os.close(fd)
+    try:
+        sh([
+            "ffmpeg", "-y", "-v", "error", "-i", path,
+            "-af", f"volume={gain_db}dB", "-ar", str(sample_rate), "-ac", "2",
+            "-c:a", "pcm_f32le", wav_path,
+        ])
+        decoded_rate, samples = wavfile.read(wav_path)
+        if decoded_rate != sample_rate or samples.ndim != 2 or samples.shape[1] != 2:
+            raise ValueError(f"Format SFX hasil decode tidak valid: {path}")
+        if np.issubdtype(samples.dtype, np.integer):
+            scale = max(abs(np.iinfo(samples.dtype).min), np.iinfo(samples.dtype).max)
+            samples = samples.astype(np.float32) / scale
+        else:
+            samples = samples.astype(np.float32)
+        return samples
+    finally:
+        if os.path.exists(wav_path):
+            os.remove(wav_path)
 
 
 # ═══════════════════════════════════════════════════════════════════════════

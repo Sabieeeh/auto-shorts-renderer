@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from news_capture import (
     _extract_keyword,
+    _fetch_feed,
     _prioritize_entries,
     _slug_keyword,
     capture_news_screenshots,
@@ -43,23 +44,143 @@ class NewsCaptureTests(unittest.TestCase):
 
         self.assertEqual(_prioritize_entries([unrelated, credible]), [credible, unrelated])
 
+    def test_feed_fetch_logs_http_status_and_content_size(self):
+        requests_module = ModuleType("requests")
+        requests_module.get = lambda *_args, **_kwargs: SimpleNamespace(
+            status_code=200,
+            content=b"<rss>feed</rss>",
+            raise_for_status=lambda: None,
+        )
+        feedparser_module = ModuleType("feedparser")
+        feedparser_module.parse = lambda content: SimpleNamespace(
+            bozo=False, entries=[{"title": content.decode()}]
+        )
+        output = io.StringIO()
+        with (
+            patch.dict(
+                sys.modules,
+                {"requests": requests_module, "feedparser": feedparser_module},
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            result = _fetch_feed("https://example.org/rss", "test feed")
+
+        self.assertEqual(result, [{"title": "<rss>feed</rss>"}])
+        self.assertIn("URL yang dicoba (test feed): https://example.org/rss", output.getvalue())
+        self.assertIn("status HTTP 200, ukuran 15 bytes", output.getvalue())
+
     def test_rss_failure_returns_empty_list_and_warning(self):
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as transcript:
             transcript.write("[HOOK: Gempa di Jakarta]")
             transcript.flush()
 
-            def fail_rss(_url):
+            def fail_rss(_url, _label):
                 raise RuntimeError("RSS unavailable")
 
-            fake_feedparser = SimpleNamespace(
-                parse=fail_rss
-            )
             output = io.StringIO()
-            with patch.dict(sys.modules, {"feedparser": fake_feedparser}), contextlib.redirect_stdout(output):
+            with (
+                patch("news_capture._fetch_feed", side_effect=fail_rss),
+                contextlib.redirect_stdout(output),
+            ):
                 result = capture_news_screenshots(transcript.name, tempfile.gettempdir())
 
         self.assertEqual(result, [])
         self.assertIn("[news] Peringatan:", output.getvalue())
+
+    def test_direct_media_fallback_matches_query_and_returns_article_details(self):
+        class FakePage:
+            url = "https://www.cnnindonesia.com/nasional/berita"
+
+            def goto(self, url, **kwargs):
+                self.url = url
+                return SimpleNamespace(status=200)
+
+            def locator(self, _selector):
+                return SimpleNamespace(
+                    first=SimpleNamespace(wait_for=lambda **_kwargs: None)
+                )
+
+            def evaluate(self, _script):
+                pass
+
+            def screenshot(self, path, **_kwargs):
+                with open(path, "wb") as screenshot_file:
+                    screenshot_file.write(b"x" * 25000)
+
+        fake_page = FakePage()
+        fake_browser = SimpleNamespace(
+            new_page=lambda **_kwargs: fake_page,
+            close=lambda: None,
+        )
+        fake_playwright = SimpleNamespace(
+            chromium=SimpleNamespace(launch=lambda **_kwargs: fake_browser)
+        )
+
+        class FakePlaywrightManager:
+            def __enter__(self):
+                return fake_playwright
+
+            def __exit__(self, *_args):
+                pass
+
+        playwright_module = ModuleType("playwright")
+        playwright_module.__path__ = []
+        sync_api_module = ModuleType("playwright.sync_api")
+        sync_api_module.sync_playwright = FakePlaywrightManager
+        sync_api_module.TimeoutError = TimeoutError
+        feed_results = {
+            "https://www.bing.com/news/search": [],
+            "https://news.google.com/rss/search": [],
+            "https://www.cnbcindonesia.com/rss": [
+                {
+                    "title": "Berita tidak relevan",
+                    "link": "https://cnbcindonesia.com/berita-lain",
+                    "summary": "Topik lain",
+                },
+                {
+                    "title": "Gempa besar mengguncang Jakarta",
+                    "link": "https://www.cnnindonesia.com/nasional/berita",
+                    "summary": "Informasi gempa terkini",
+                },
+            ],
+        }
+
+        def fake_fetch(url, _label):
+            for prefix, result in feed_results.items():
+                if url.startswith(prefix):
+                    return result
+            return []
+
+        with tempfile.TemporaryDirectory() as output_dir:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as transcript:
+                transcript.write("[HOOK: Gempa Jakarta]")
+                transcript.flush()
+                callback_calls = []
+                with (
+                    patch("news_capture._fetch_feed", side_effect=fake_fetch),
+                    patch.dict(
+                        sys.modules,
+                        {
+                            "playwright": playwright_module,
+                            "playwright.sync_api": sync_api_module,
+                        },
+                    ),
+                ):
+                    result = capture_news_screenshots(
+                        transcript.name,
+                        output_dir,
+                        on_capture=lambda *args: callback_calls.append(args),
+                    )
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(
+            callback_calls,
+            [(
+                result[0],
+                "Gempa besar mengguncang Jakarta",
+                "https://www.cnnindonesia.com/nasional/berita",
+            )],
+        )
 
     def test_captures_prioritized_articles_with_mobile_viewport(self):
         class FakePage:
@@ -73,6 +194,7 @@ class NewsCaptureTests(unittest.TestCase):
 
             def goto(self, url, **kwargs):
                 self.goto_calls.append((url, kwargs))
+                self.url = url
                 if url == "https://tempo.co/report":
                     raise TimeoutError("network idle timed out")
 
@@ -142,13 +264,10 @@ class NewsCaptureTests(unittest.TestCase):
         ]
         rss_urls = []
 
-        def parse_rss(url):
+        def parse_rss(url, _label):
             rss_urls.append(url)
-            return SimpleNamespace(entries=entries)
+            return entries
 
-        fake_feedparser = SimpleNamespace(
-            parse=parse_rss
-        )
         fake_browser = FakeBrowser()
         playwright_module = ModuleType("playwright")
         playwright_module.__path__ = []
@@ -160,13 +279,15 @@ class NewsCaptureTests(unittest.TestCase):
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as transcript:
                 transcript.write("[HOOK: Gempa Besar Jakarta]")
                 transcript.flush()
-                with patch.dict(
-                    sys.modules,
-                    {
-                        "feedparser": fake_feedparser,
-                        "playwright": playwright_module,
-                        "playwright.sync_api": sync_api_module,
-                    },
+                with (
+                    patch("news_capture._fetch_feed", side_effect=parse_rss),
+                    patch.dict(
+                        sys.modules,
+                        {
+                            "playwright": playwright_module,
+                            "playwright.sync_api": sync_api_module,
+                        },
+                    ),
                 ):
                     result = capture_news_screenshots(transcript.name, output_dir)
 
@@ -229,11 +350,9 @@ class NewsCaptureTests(unittest.TestCase):
             chromium=SimpleNamespace(launch=lambda **_kwargs: fake_browser)
         )
 
-        fake_feedparser = SimpleNamespace(
-            parse=lambda _url: SimpleNamespace(entries=[
+        fake_entries = [
                 {"title": "Article", "link": "https://example.org/article"}
-            ])
-        )
+        ]
         playwright_module = ModuleType("playwright")
         playwright_module.__path__ = []
         sync_api_module = ModuleType("playwright.sync_api")
@@ -244,13 +363,15 @@ class NewsCaptureTests(unittest.TestCase):
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as transcript:
                 transcript.write("[HOOK: Gempa Jakarta]")
                 transcript.flush()
-                with patch.dict(
-                    sys.modules,
-                    {
-                        "feedparser": fake_feedparser,
-                        "playwright": playwright_module,
-                        "playwright.sync_api": sync_api_module,
-                    },
+                with (
+                    patch("news_capture._fetch_feed", return_value=fake_entries),
+                    patch.dict(
+                        sys.modules,
+                        {
+                            "playwright": playwright_module,
+                            "playwright.sync_api": sync_api_module,
+                        },
+                    ),
                 ):
                     output = io.StringIO()
                     with contextlib.redirect_stdout(output):

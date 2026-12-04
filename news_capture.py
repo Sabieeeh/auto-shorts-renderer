@@ -3,9 +3,19 @@
 import os
 import re
 import unicodedata
-from typing import Any
+from typing import Any, Callable, Optional
 from urllib.parse import quote, urlparse
 
+_DIRECT_FEEDS = (
+    "https://www.cnbcindonesia.com/rss",
+    "https://www.cnnindonesia.com/nasional/rss",
+    "https://rss.tempo.co/nasional",
+    "https://www.antaranews.com/rss/terkini.xml",
+)
+_QUERY_STOPWORDS = {
+    "ada", "akan", "atau", "bahwa", "dan", "dari", "di", "dengan", "ini",
+    "itu", "ke", "karena", "para", "pada", "saat", "sebagai", "yang",
+}
 
 _TRUSTED_DOMAINS = (
     "kompas.com",
@@ -79,10 +89,56 @@ def _prioritize_entries(entries: list[Any]) -> list[Any]:
     return [entry for _, entry in ranked]
 
 
+def _article_matches_keyword(entry: Any, keyword: str) -> bool:
+    tokens = {
+        token.lower()
+        for token in re.findall(r"\w+", keyword, flags=re.UNICODE)
+        if len(token) > 2 and token.lower() not in _QUERY_STOPWORDS
+    }
+    if not tokens:
+        return False
+    source_text = " ".join(
+        str(entry.get(field, ""))
+        for field in ("title", "summary", "description")
+    ).lower()
+    article_tokens = set(re.findall(r"\w+", source_text, flags=re.UNICODE))
+    return bool(tokens & article_tokens)
+
+
+def _fetch_feed(url: str, label: str) -> list[Any]:
+    print(f"[news] URL yang dicoba ({label}): {url}")
+    try:
+        import feedparser
+        import requests
+
+        response = requests.get(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; auto-shorts-renderer/1.0)"},
+            timeout=20,
+        )
+        content = response.content
+        print(
+            f"[news] RSS {label}: status HTTP {response.status_code}, "
+            f"ukuran {len(content)} bytes"
+        )
+        response.raise_for_status()
+        parsed = feedparser.parse(content)
+        if getattr(parsed, "bozo", False):
+            print(
+                f"[news] Peringatan: RSS {label} gagal diparse: "
+                f"{getattr(parsed, 'bozo_exception', 'kesalahan format')}"
+            )
+        return list(getattr(parsed, "entries", []))
+    except Exception as error:
+        print(f"[news] Peringatan: RSS {label} gagal: {type(error).__name__}: {error}")
+        return []
+
+
 def capture_news_screenshots(
     transkrip_path: str,
     output_dir: str,
     max_images: int = 2,
+    on_capture: Optional[Callable[[str, str, str], None]] = None,
 ) -> list[str]:
     created_paths: list[str] = []
     try:
@@ -92,17 +148,36 @@ def capture_news_screenshots(
             print("[news] Peringatan: kata kunci berita tidak ditemukan di transkrip.")
             return []
 
-        import feedparser
-
-        rss_url = (
+        print(f"[news] Query berita: {keyword}")
+        bing_url = (
             "https://www.bing.com/news/search?q="
             f"{quote(keyword, safe='')}&format=rss"
         )
-        entries = _prioritize_entries(feedparser.parse(rss_url).entries)
-        articles = [
-            entry for entry in entries
-            if entry.get("link") and entry.get("title")
-        ]
+        google_url = (
+            "https://news.google.com/rss/search?q="
+            f"{quote(keyword, safe='')}&hl=id&gl=ID&ceid=ID:id"
+        )
+        entries = _fetch_feed(bing_url, "Bing News")
+        articles = [entry for entry in entries if entry.get("link") and entry.get("title")]
+        if not articles:
+            entries = _fetch_feed(google_url, "Google News")
+            articles = [
+                entry for entry in entries
+                if entry.get("link") and entry.get("title")
+            ]
+        if not articles:
+            print("[news] RSS pencarian kosong/terblokir; mencoba RSS media Indonesia.")
+            direct_entries: list[Any] = []
+            for feed_url in _DIRECT_FEEDS:
+                feed_entries = _fetch_feed(feed_url, urlparse(feed_url).netloc)
+                direct_entries.extend(
+                    entry for entry in feed_entries
+                    if entry.get("link")
+                    and entry.get("title")
+                    and _article_matches_keyword(entry, keyword)
+                )
+            articles = direct_entries
+        articles = _prioritize_entries(articles)
         if not articles:
             print(f"[news] Peringatan: tidak ada berita ditemukan untuk '{keyword}'.")
             return []
@@ -121,14 +196,36 @@ def capture_news_screenshots(
                     if len(created_paths) >= image_limit:
                         break
                     try:
+                        article_url = article["link"]
+                        print(f"[news] URL artikel yang dicoba: {article_url}")
+                        response = None
                         try:
-                            page.goto(article["link"], wait_until="networkidle", timeout=15000)
+                            response = page.goto(
+                                article_url, wait_until="networkidle", timeout=15000
+                            )
                         except PlaywrightTimeoutError:
-                            page.wait_for_load_state("domcontentloaded", timeout=15000)
+                            response = page.wait_for_load_state(
+                                "domcontentloaded", timeout=15000
+                            )
                             page.wait_for_timeout(3000)
+                        status = getattr(response, "status", None)
+                        print(
+                            f"[news] Artikel status HTTP {status if status is not None else 'tidak tersedia'}; "
+                            f"URL akhir: {page.url}"
+                        )
+                        final_host = (urlparse(page.url).hostname or "").lower()
+                        if final_host == "news.google.com" or final_host.endswith(".news.google.com"):
+                            print("[news] Peringatan: redirect Google News tidak mencapai artikel; dilewati.")
+                            continue
                         page.locator("h1").first.wait_for(state="visible", timeout=10000)
                     except PlaywrightTimeoutError as error:
                         print(f"[news] Peringatan: halaman berita dilewati ({error}).")
+                        continue
+                    except Exception as error:
+                        print(
+                            f"[news] Peringatan: artikel dilewati: "
+                            f"{type(error).__name__}: {error}"
+                        )
                         continue
 
                     page.evaluate("""() => {
@@ -146,12 +243,37 @@ def capture_news_screenshots(
                     image_path = os.path.join(
                         output_dir, f"{len(created_paths) + 1:02d}_berita_{slug}.png"
                     )
-                    created_paths.append(image_path)
-                    page.screenshot(path=image_path, type="png")
-                    if os.path.getsize(image_path) < 25000:
-                        os.remove(image_path)
-                        created_paths.remove(image_path)
-                        print(f"[news] Peringatan: screenshot terlalu kecil, dilewati: {article['link']}")
+                    try:
+                        page.screenshot(path=image_path, type="png")
+                        file_size = os.path.getsize(image_path)
+                        print(f"[news] Screenshot {image_path}: {file_size} bytes")
+                        if file_size < 25000:
+                            os.remove(image_path)
+                            print(
+                                f"[news] Peringatan: screenshot terlalu kecil, "
+                                f"dilewati: {article['link']}"
+                            )
+                            continue
+                        created_paths.append(image_path)
+                        if on_capture:
+                            try:
+                                on_capture(
+                                    image_path,
+                                    str(article.get("title", "Berita terbaru")),
+                                    str(article["link"]),
+                                )
+                            except Exception as error:
+                                print(
+                                    f"[news] Peringatan: callback screenshot gagal: "
+                                    f"{type(error).__name__}: {error}"
+                                )
+                    except Exception as error:
+                        if os.path.exists(image_path):
+                            os.remove(image_path)
+                        print(
+                            f"[news] Peringatan: gagal menyimpan screenshot: "
+                            f"{type(error).__name__}: {error}"
+                        )
             finally:
                 browser.close()
 

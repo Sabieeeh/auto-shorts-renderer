@@ -270,24 +270,27 @@ TAG_ANCHOR_STOPWORDS = {
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# 12. SOUND EFFECTS (SFX) — SINTETIS, TANPA FILE .wav
+# 12. SOUND EFFECTS (SFX) — REAL AUDIO DI public/sfx/
 # ═══════════════════════════════════════════════════════════════════════════
 
-SFX_VARIANTS = ("hit", "whoosh", "pop")
-"""Jenis SFX yang di-generate secara sintetis di pipeline (bukan file)."""
+SFX_VARIANTS = (
+    "click", "swipe", "pop", "shutter", "paper", "ding", "thud",
+    "hit", "whoosh",
+)
+"""Nama file SFX yang tersedia, termasuk alias lama untuk kompatibilitas."""
 
 SFX_DEFAULT_FOR_TYPE = {
-    "roto_typo": "whoosh",
-    "kinetic_typo": "hit",
-    "marker_quote": "pop",
-    "floating_card": "pop",
-    "camera_beat": "whoosh",
-    "stat_counter": "hit",
-    "draw_on": "whoosh",
+    "roto_typo": "swipe",
+    "kinetic_typo": "thud",
+    "marker_quote": "paper",
+    "floating_card": "swipe",
+    "camera_beat": "shutter",
+    "stat_counter": "ding",
+    "draw_on": "click",
 }
 """SFX default per tipe overlay. Kalau overlay punya field 'sfx', override dipakai."""
 
-SFX_GAIN_DB = -12.0
+SFX_GAIN_DB = -16.0
 """Attenuasi global SFX (dB relatif VO). Negatif = SFX lebih pelan dari VO."""
 
 

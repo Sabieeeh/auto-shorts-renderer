@@ -6,6 +6,7 @@ remotion_builder.py — Generator project Remotion untuk overlay AE-grade (v2.4 
 """
 
 import os
+import shutil
 from typing import Dict
 
 
@@ -915,6 +916,14 @@ def prepare_remotion_project(
             os.makedirs(parent, exist_ok=True)
         with open(full, "w", encoding="utf-8") as fh:
             fh.write(txt)
+
+    source_sfx = os.path.join(os.path.dirname(__file__), "public", "sfx")
+    if os.path.isdir(source_sfx):
+        shutil.copytree(
+            source_sfx,
+            os.path.join(remo_dir, "public", "sfx"),
+            dirs_exist_ok=True,
+        )
 
     mode_label = "LONG 1920x1080" if is_long else "SHORT 1080x1920"
     print(f"[remotion_builder] Project ditulis ke {remo_dir} ({mode_label})")

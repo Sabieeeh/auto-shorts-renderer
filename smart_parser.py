@@ -288,7 +288,7 @@ def build_overlay_from_tag(tag_type: str, args_raw: str, anchor: str) -> Optiona
         l2 = _truncate_words(_get(1).upper(), 18)
         if not l1: return None
         ov["lines"] = [l1] + ([l2] if l2 else [])
-        ov["sfx"] = "whoosh"
+        ov["sfx"] = "swipe"
 
     elif tag_type == "KINETIC":
         kicker = _truncate_words(_get(0).upper(), 20)
@@ -297,13 +297,13 @@ def build_overlay_from_tag(tag_type: str, args_raw: str, anchor: str) -> Optiona
         if not (l1 or l2): return None
         if kicker and kicker != l1: ov["kicker"] = kicker
         ov["lines"] = [x for x in (l1, l2) if x]
-        ov["sfx"] = "hit"
+        ov["sfx"] = "thud"
 
     elif tag_type == "QUOTE":
         badge = _truncate_words(_get(0, "KUTIPAN").upper(), 20)
         text = _truncate_words(_get(1).upper(), 60)
         if not text: return None
-        ov["badge"] = badge; ov["text"] = text; ov["sfx"] = "pop"
+        ov["badge"] = badge; ov["text"] = text; ov["sfx"] = "paper"
 
     elif tag_type == "CHART":
         digits = re.sub(r"\D", "", _get(0, "0"))
@@ -312,7 +312,7 @@ def build_overlay_from_tag(tag_type: str, args_raw: str, anchor: str) -> Optiona
         ov["prefix"] = "Rp " if re.search(r"\brp\.?\b", args_raw, re.I) else ""
         ov["suffix"] = "%" if "%" in args_raw else ""
         ov["value"] = num; ov["label"] = _truncate_words(_get(1, "DATA").upper(), 24)
-        ov["sfx"] = "hit"
+        ov["sfx"] = "ding"
 
     elif tag_type == "CARD":
         value = _truncate_words(_get(1).upper(), 30)
@@ -325,12 +325,12 @@ def build_overlay_from_tag(tag_type: str, args_raw: str, anchor: str) -> Optiona
         shape = _get(0, "circle").lower()
         if shape not in ("circle", "underline", "arrow"): shape = "circle"
         ov["shape"] = shape; ov["label"] = _truncate_words(_get(1).upper(), 24)
-        ov["sfx"] = "whoosh"
+        ov["sfx"] = "click"
 
     elif tag_type == "MAP":
         loc = _truncate_words(_get(0).upper(), 26)
         if not loc: return None
-        ov["label"] = loc; ov["kicker"] = "LOKASI"; ov["sfx"] = "whoosh"
+        ov["label"] = loc; ov["kicker"] = "LOKASI"; ov["sfx"] = "swipe"
 
     return ov
 

@@ -1,8 +1,11 @@
 import os
 import json
 import html
+import mimetypes
+import uuid
 import urllib.request
 import urllib.error
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
@@ -67,6 +70,69 @@ def send_message(chat_id: str, text: str, reply_markup: Optional[dict] = None, p
 def send_message_long(chat_id: str, text: str, reply_markup: Optional[dict] = None, parse_mode: str = "HTML") -> None:
     token = _resolve_token(prefer_long=True)
     _send_impl(chat_id, text, reply_markup, parse_mode, token)
+
+
+def send_photo(
+    chat_id: str,
+    photo_path: str,
+    caption: str,
+    parse_mode: str = "HTML",
+) -> bool:
+    token = _resolve_token(prefer_long=False)
+    if not token or not chat_id:
+        print("[Telegram] Token atau Chat ID kosong, foto dilewati.")
+        return False
+    if not os.path.isfile(photo_path):
+        print(f"[Telegram Warning] File foto tidak ditemukan: {photo_path}")
+        return False
+
+    try:
+        boundary = f"----CopilotTelegram{uuid.uuid4().hex}"
+        fields = {
+            "chat_id": str(chat_id),
+            "caption": caption[:1024],
+            "parse_mode": parse_mode,
+        }
+        parts = []
+        for name, value in fields.items():
+            parts.extend([
+                f"--{boundary}\r\n".encode(),
+                f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode(),
+                value.encode("utf-8"),
+                b"\r\n",
+            ])
+
+        filename = Path(photo_path).name
+        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        parts.extend([
+            f"--{boundary}\r\n".encode(),
+            (
+                f'Content-Disposition: form-data; name="photo"; '
+                f'filename="{filename}"\r\n'
+            ).encode(),
+            f"Content-Type: {content_type}\r\n\r\n".encode(),
+            Path(photo_path).read_bytes(),
+            b"\r\n",
+            f"--{boundary}--\r\n".encode(),
+        ])
+        request = urllib.request.Request(
+            f"https://api.telegram.org/bot{token}/sendPhoto",
+            data=b"".join(parts),
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if not result.get("ok"):
+            print(f"[Telegram Warning] sendPhoto gagal: {result}")
+            return False
+        return True
+    except urllib.error.HTTPError as error:
+        err_body = error.read().decode("utf-8", errors="ignore")
+        print(f"[Telegram Warning] sendPhoto HTTP {error.code}: {err_body[:300]}")
+        return False
+    except Exception as error:
+        print(f"[Telegram Warning] sendPhoto gagal: {error}")
+        return False
 
 
 def _ringkas_ov(o: dict) -> str:
@@ -187,4 +253,4 @@ def send_approval_card(chat_id: str, state: dict) -> None:
 
     send_message(chat_id, msg, reply_markup=kb)
 
-__all__ = ["send_message", "send_message_long", "send_approval_card"]
+__all__ = ["send_message", "send_message_long", "send_photo", "send_approval_card"]

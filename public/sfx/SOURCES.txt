@@ -1,0 +1,24 @@
+Sound effects downloaded from Freesound and marked CC0 1.0 in Openverse.
+License: https://creativecommons.org/publicdomain/zero/1.0/
+
+click.mp3: Mouse click sounds by Masgame
+  Source: https://freesound.org/people/Masgame/sounds/347544/
+  License: https://creativecommons.org/publicdomain/zero/1.0/
+swipe.mp3: Whoosh_Simple_ER_SFX_1.wav by Alex_hears_things
+  Source: https://freesound.org/people/Alex_hears_things/sounds/521044/
+  License: https://creativecommons.org/publicdomain/zero/1.0/
+pop.mp3: bop sound effect button by Troube
+  Source: https://freesound.org/people/Troube/sounds/686542/
+  License: https://creativecommons.org/publicdomain/zero/1.0/
+shutter.mp3: Camera Shutter Click by Kodack
+  Source: https://freesound.org/people/Kodack/sounds/271010/
+  License: https://creativecommons.org/publicdomain/zero/1.0/
+paper.mp3: Singular Page Turn.wav by Flem0527
+  Source: https://freesound.org/people/Flem0527/sounds/630019/
+  License: https://creativecommons.org/publicdomain/zero/1.0/
+ding.mp3: Soft-Notifications - Bell - LowDing.mp3 by LegitCheese
+  Source: https://freesound.org/people/LegitCheese/sounds/571511/
+  License: https://creativecommons.org/publicdomain/zero/1.0/
+thud.mp3: Kick pan 01.wav by nfrae
+  Source: https://freesound.org/people/nfrae/sounds/625868/
+  License: https://creativecommons.org/publicdomain/zero/1.0/
