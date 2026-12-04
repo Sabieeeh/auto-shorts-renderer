@@ -7,6 +7,7 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
 from news_capture import (
+    _article_matches_keyword,
     _extract_article_url,
     _extract_keyword,
     _fetch_feed,
@@ -15,6 +16,7 @@ from news_capture import (
     _query_variants,
     _slug_keyword,
     capture_news_screenshots,
+    is_news_disabled,
 )
 
 
@@ -49,6 +51,17 @@ class NewsCaptureTests(unittest.TestCase):
             _extract_keyword("[HOOK: Baduy dan kondisi ekonomi nasional terkini?]"),
             "kondisi ekonomi nasional",
         )
+
+    def test_query_drops_headline_fillers_and_currency_noise(self):
+        self.assertEqual(
+            _extract_keyword("[HOOK: DOLAR SEMPAT RP 16.000, WARGA HEBOH]"),
+            "DOLAR",
+        )
+
+    def test_news_opt_out_tags(self):
+        self.assertTrue(is_news_disabled("[NEWS: off]"))
+        self.assertTrue(is_news_disabled("[NO_NEWS]"))
+        self.assertFalse(is_news_disabled("[NEWS: kurs dolar]"))
 
     def test_extracts_original_url_from_bing_click_redirect(self):
         self.assertEqual(
@@ -109,7 +122,9 @@ class NewsCaptureTests(unittest.TestCase):
         self.assertEqual(request_calls[0][1]["timeout"], 10)
         self.assertEqual(
             request_calls[0][1]["headers"]["User-Agent"],
-            "Mozilla/5.0 (compatible; auto-shorts-renderer/1.0)",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0.0.0 Safari/537.36",
         )
 
     def test_direct_portal_search_extracts_matching_article_link(self):
@@ -139,6 +154,17 @@ class NewsCaptureTests(unittest.TestCase):
             "title": "Gempa besar di Jakarta",
             "link": "https://www.antaranews.com/berita/123/gempa-jakarta",
         }])
+
+    def test_article_matches_on_one_core_keyword_with_at_least_four_letters(self):
+        self.assertTrue(
+            _article_matches_keyword(
+                {"title": "Kurs dolar menguat", "summary": ""},
+                "kurs dolar",
+            )
+        )
+        self.assertFalse(
+            _article_matches_keyword({"title": "Rupiah melemah", "summary": ""}, "rp")
+        )
 
     def test_shorter_query_is_tried_before_reporting_failure(self):
         attempted_urls = []
@@ -185,6 +211,22 @@ class NewsCaptureTests(unittest.TestCase):
 
         self.assertEqual(result, [])
         self.assertIn("[news] Gagal mencari berita", output.getvalue())
+
+    def test_opt_out_returns_empty_without_search_or_failure_callback(self):
+        failures = []
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as transcript:
+            transcript.write("[NEWS: off]\n[HOOK: Dolar sempat naik]")
+            transcript.flush()
+            with patch("news_capture._fetch_feed") as fetch_feed:
+                result = capture_news_screenshots(
+                    transcript.name,
+                    tempfile.gettempdir(),
+                    on_failure=lambda query, reason: failures.append((query, reason)),
+                )
+
+        self.assertEqual(result, [])
+        fetch_feed.assert_not_called()
+        self.assertEqual(failures, [])
 
     def test_direct_media_fallback_matches_query_and_returns_article_details(self):
         class FakePage:

@@ -119,7 +119,15 @@ def main():
         trx_files = sorted(glob.glob(f"{proj_dir}/transkrip*"))
         assert audio_files and trx_files, f"File vo/transkrip tidak ditemukan di {folder_name}"
 
-        from news_capture import capture_news_screenshots
+        raw_text = open(trx_files[0], "rb").read().decode("utf-8-sig")
+        all_txt = glob.glob(f"{proj_dir}/*.txt")
+        shotlist_files = sorted([
+            f for f in all_txt
+            if "waktuvo" in os.path.basename(f).lower().replace(" ", "").replace("_", "").replace("-", "")
+            or "shotlist" in os.path.basename(f).lower()
+        ])
+
+        from news_capture import capture_news_screenshots, is_news_disabled
         news_previews: list[tuple[str, str, str]] = []
         news_upload_failures: list[str] = []
         news_failure: Optional[tuple[str, str]] = None
@@ -137,24 +145,6 @@ def main():
         def _report_news_failure(query: str, reason: str) -> None:
             nonlocal news_failure
             news_failure = (query, reason)
-
-        news_screenshots = capture_news_screenshots(
-            trx_files[0],
-            proj_dir,
-            on_capture=_save_news_capture,
-            on_failure=_report_news_failure,
-        )
-        if not news_screenshots:
-            failed_query, failure_reason = news_failure or (
-                "tidak tersedia",
-                "query tidak menghasilkan screenshot valid",
-            )
-            send_message(
-                chat_id,
-                "⚠️ Auto-screenshot berita gagal "
-                f'(query: "{html.escape(failed_query)}" — '
-                f"{html.escape(failure_reason)}), memakai stok klip Drive",
-            )
 
         def _send_news_previews() -> None:
             if news_upload_failures:
@@ -175,15 +165,24 @@ def main():
                         f"<code>{html.escape(os.path.basename(path))}</code>",
                     )
 
-        raw_text = open(trx_files[0], "rb").read().decode("utf-8-sig")
-
-        # Tentukan mode SEBELUM import config/pipeline
-        all_txt = glob.glob(f"{proj_dir}/*.txt")
-        shotlist_files = sorted([
-            f for f in all_txt 
-            if "waktuvo" in os.path.basename(f).lower().replace(" ", "").replace("_", "").replace("-", "") 
-            or "shotlist" in os.path.basename(f).lower()
-        ])
+        if not shotlist_files and not is_news_disabled(raw_text):
+            news_screenshots = capture_news_screenshots(
+                trx_files[0],
+                proj_dir,
+                on_capture=_save_news_capture,
+                on_failure=_report_news_failure,
+            )
+            if not news_screenshots:
+                failed_query, failure_reason = news_failure or (
+                    "tidak tersedia",
+                    "query tidak menghasilkan screenshot valid",
+                )
+                send_message(
+                    chat_id,
+                    "⚠️ Auto-screenshot berita gagal "
+                    f'(query: "{html.escape(failed_query)}" — '
+                    f"{html.escape(failure_reason)}), memakai stok klip Drive",
+                )
         
         if shotlist_files:
             vo_padat = audio_files[0]  # JANGAN POTONG JEDA untuk Dokumenter

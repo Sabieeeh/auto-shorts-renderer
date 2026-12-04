@@ -9,9 +9,11 @@ from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 
 _DIRECT_FEEDS = (
     "https://www.cnbcindonesia.com/rss",
-    "https://www.cnnindonesia.com/nasional/rss",
-    "https://rss.tempo.co/nasional",
+    "https://www.cnbcindonesia.com/market/rss",
+    "https://www.cnbcindonesia.com/news/rss",
+    "https://www.antaranews.com/rss/ekonomi.xml",
     "https://www.antaranews.com/rss/terkini.xml",
+    "https://www.republika.co.id/rss",
 )
 _QUERY_STOPWORDS = {
     "ada", "akan", "atau", "bahwa", "dan", "dari", "di", "dengan", "ini",
@@ -19,6 +21,9 @@ _QUERY_STOPWORDS = {
     "apa", "apakah", "bagaimana", "mengapa", "kenapa", "terbaru", "hari",
     "ini", "video", "channel", "kanal", "resmi", "update", "berita",
     "youtube", "tiktok", "shorts", "short", "auto", "renderer", "baduy",
+    "sempat", "rp", "rupiah", "geger", "viral", "heboh", "ternyata",
+    "langsung", "tetap", "tenang", "jagat", "maya", "warga",
+    "masyarakat", "kota", "indonesia",
 }
 
 _TRUSTED_DOMAINS = (
@@ -76,9 +81,21 @@ def _extract_keyword(transcript: str) -> str:
     words = _clean_query_text(source).split()
     keywords = [
         word for word in words
-        if len(word) > 1 and word.lower() not in _QUERY_STOPWORDS
+        if (
+            len(word) > 1
+            and any(character.isalpha() for character in word)
+            and word.lower() not in _QUERY_STOPWORDS
+        )
     ]
     return " ".join(keywords[:3])
+
+
+def is_news_disabled(transcript: str) -> bool:
+    news_tag = _extract_tag(transcript, "NEWS")
+    return (
+        (news_tag is not None and news_tag.strip().lower() == "off")
+        or re.search(r"\[\s*NO_NEWS\s*\]", transcript, re.IGNORECASE) is not None
+    )
 
 
 def _query_variants(transcript: str) -> list[str]:
@@ -134,7 +151,7 @@ def _article_matches_keyword(entry: Any, keyword: str) -> bool:
     tokens = {
         token.lower()
         for token in re.findall(r"\w+", keyword, flags=re.UNICODE)
-        if len(token) > 2 and token.lower() not in _QUERY_STOPWORDS
+        if len(token) >= 4 and token.lower() not in _QUERY_STOPWORDS
     }
     if not tokens:
         return False
@@ -154,7 +171,13 @@ def _fetch_feed(url: str, label: str) -> list[Any]:
 
         response = requests.get(
             url,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; auto-shorts-renderer/1.0)"},
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/131.0.0.0 Safari/537.36"
+                )
+            },
             timeout=10,
         )
         content = response.content
@@ -276,7 +299,11 @@ def capture_news_screenshots(
 
     try:
         with open(transkrip_path, encoding="utf-8-sig") as transcript_file:
-            query_variants = _query_variants(transcript_file.read())
+            transcript = transcript_file.read()
+        if is_news_disabled(transcript):
+            print("[news] Pencarian berita dinonaktifkan oleh tag transkrip.")
+            return []
+        query_variants = _query_variants(transcript)
         if not query_variants:
             report_failure("", "tag [NEWS]/[HOOK] atau teks naskah tidak berisi kata kunci")
             return []
