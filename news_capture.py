@@ -32,8 +32,23 @@ _TRUSTED_DOMAINS = (
     "detik.com",
     "cnnindonesia.com",
     "cnbcindonesia.com",
-    "antara.com",
     "antaranews.com",
+    "antara.com",
+    "bisnis.com",
+    "kontan.co.id",
+    "katadata.co.id",
+    "republika.co.id",
+    "liputan6.com",
+    "kumparan.com",
+    "tribunnews.com",
+    "okezone.com",
+    "sindonews.com",
+    "suara.com",
+    "mediaindonesia.com",
+    "jawapos.com",
+    "merdeka.com",
+    "viva.co.id",
+    "idntimes.com",
 )
 _TRUSTED_SOURCE_NAMES = (
     "kompas",
@@ -123,6 +138,30 @@ def _slug_keyword(keyword: str) -> str:
     return slug[:80].rstrip("_") or "berita"
 
 
+def _is_indonesian_news_host(hostname: str) -> bool:
+    host = hostname.lower().rstrip(".")
+    return (
+        any(host == domain or host.endswith(f".{domain}") for domain in _TRUSTED_DOMAINS)
+        or host.endswith(".co.id")
+        or host.endswith(".id")
+    )
+
+
+def _is_indonesian_article(entry: Any) -> bool:
+    link = _extract_article_url(str(entry.get("link", "")))
+    link_host = (urlparse(link).hostname or "").lower()
+    if not _is_indonesian_news_host(link_host):
+        return False
+
+    source = entry.get("source") or {}
+    source_link = source.get("href", "") if hasattr(source, "get") else ""
+    if source_link:
+        source_host = (urlparse(str(source_link)).hostname or "").lower()
+        if not _is_indonesian_news_host(source_host):
+            return False
+    return True
+
+
 def _prioritize_entries(entries: list[Any]) -> list[Any]:
     def priority(item: tuple[int, Any]) -> tuple[int, int]:
         index, entry = item
@@ -133,17 +172,17 @@ def _prioritize_entries(entries: list[Any]) -> list[Any]:
             (urlparse(entry.get("link", "")).hostname or "").lower(),
             (urlparse(source_link).hostname or "").lower(),
         )
-        trusted = (
-            any(
-                hostname == domain or hostname.endswith(f".{domain}")
-                for hostname in hostnames
-                for domain in _TRUSTED_DOMAINS
-            )
-            or any(name in str(source_name).lower() for name in _TRUSTED_SOURCE_NAMES)
-        )
+        trusted = any(
+            hostname == domain or hostname.endswith(f".{domain}")
+            for hostname in hostnames
+            for domain in _TRUSTED_DOMAINS
+        ) or any(name in str(source_name).lower() for name in _TRUSTED_SOURCE_NAMES)
         return (0 if trusted else 1, index)
 
-    ranked = sorted(enumerate(entries), key=priority)
+    ranked = sorted(
+        (item for item in enumerate(entries) if _is_indonesian_article(item[1])),
+        key=priority,
+    )
     return [entry for _, entry in ranked]
 
 
@@ -244,7 +283,7 @@ def _fetch_search_page(url: str, query: str, label: str) -> list[dict[str, str]]
         for href, title in parser.results:
             article_url = urljoin(response.url, href)
             host = (urlparse(article_url).hostname or "").lower()
-            if not any(host == domain or host.endswith(f".{domain}") for domain in _TRUSTED_DOMAINS):
+            if not _is_indonesian_news_host(host):
                 continue
             path = urlparse(article_url).path.lower()
             if any(part in path for part in ("/search", "/tag/", "/category/", "/rss", "/video/")):
@@ -315,7 +354,7 @@ def capture_news_screenshots(
             print(f"[news] Query berita {'utama' if query_index == 0 else 'cadangan'}: {query}")
             bing_url = (
                 "https://www.bing.com/news/search?q="
-                f"{quote(query, safe='')}&format=rss"
+                f"{quote(query, safe='')}&mkt=id-ID&cc=ID&setlang=id&format=rss"
             )
             google_url = (
                 "https://news.google.com/rss/search?q="
@@ -326,12 +365,14 @@ def capture_news_screenshots(
                 {**entry, "link": _extract_article_url(str(entry.get("link", "")))}
                 for entry in entries
                 if entry.get("link") and entry.get("title")
+                and _is_indonesian_article(entry)
             ]
             if not articles:
                 entries = _fetch_feed(google_url, "Google News")
                 articles = [
                     entry for entry in entries
                     if entry.get("link") and entry.get("title")
+                    and _is_indonesian_article(entry)
                 ]
             if not articles:
                 print("[news] RSS pencarian kosong/terblokir; mencoba RSS media Indonesia.")
@@ -342,6 +383,7 @@ def capture_news_screenshots(
                         entry for entry in feed_entries
                         if entry.get("link")
                         and entry.get("title")
+                        and _is_indonesian_article(entry)
                         and _article_matches_keyword(entry, query)
                     )
                 articles = direct_entries
@@ -408,7 +450,27 @@ def capture_news_screenshots(
                         if final_host == "news.google.com" or final_host.endswith(".news.google.com"):
                             print("[news] Peringatan: redirect Google News tidak mencapai artikel; dilewati.")
                             continue
+                        if not _is_indonesian_news_host(final_host):
+                            print(
+                                f"[news] Peringatan: artikel berpindah ke domain luar Indonesia "
+                                f"({final_host}); dilewati."
+                            )
+                            continue
                         page.locator("h1").first.wait_for(state="visible", timeout=10000)
+                        page_language = page.evaluate("""() => ({
+                            lang: document.documentElement.lang || "",
+                            text: document.body ? document.body.innerText : ""
+                        })""")
+                        language = str(page_language.get("lang", "")).strip().lower()
+                        if language and not language.startswith("id"):
+                            excerpt = " ".join(
+                                str(page_language.get("text", "")).split()
+                            )[:120]
+                            print(
+                                f"[news] Peringatan: bahasa artikel bukan Indonesia "
+                                f"(lang={language!r}, teks={excerpt!r}); dilewati."
+                            )
+                            continue
                     except PlaywrightTimeoutError as error:
                         print(f"[news] Peringatan: halaman berita dilewati ({error}).")
                         continue

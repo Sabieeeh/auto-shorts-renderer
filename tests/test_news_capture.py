@@ -12,6 +12,8 @@ from news_capture import (
     _extract_keyword,
     _fetch_feed,
     _fetch_search_page,
+    _is_indonesian_article,
+    _is_indonesian_news_host,
     _prioritize_entries,
     _query_variants,
     _slug_keyword,
@@ -76,16 +78,28 @@ class NewsCaptureTests(unittest.TestCase):
         self.assertEqual(_slug_keyword("Gempa Besar di Jakarta!"), "gempa_besar_di_jakarta")
 
     def test_prioritizes_credible_domains_without_matching_substrings(self):
-        unrelated = {
-            "link": "https://news.google.com/rss/articles/1",
-            "source": {"title": "Example", "href": "https://kompas.com.example.org"},
+        foreign = {
+            "link": "https://sozcu.com.tr/article",
+            "source": {"title": "Sozcu", "href": "https://sozcu.com.tr"},
         }
-        credible = {
-            "link": "https://news.google.com/rss/articles/2",
-            "source": {"title": "Kompas.com", "href": "https://www.kompas.com"},
+        source_mismatch = {
+            "link": "https://kompas.com/article",
+            "source": {"title": "Example", "href": "https://msn.com"},
+        }
+        indonesian = {
+            "link": "https://www.kompas.com/article",
+            "source": {"title": "Kompas", "href": "https://www.kompas.com"},
         }
 
-        self.assertEqual(_prioritize_entries([unrelated, credible]), [credible, unrelated])
+        self.assertEqual(
+            _prioritize_entries([foreign, source_mismatch, indonesian]),
+            [indonesian],
+        )
+        self.assertFalse(_is_indonesian_news_host("msn.com"))
+        self.assertTrue(_is_indonesian_news_host("subdomain.kontan.co.id"))
+        self.assertTrue(_is_indonesian_news_host("portal.example.id"))
+        self.assertTrue(_is_indonesian_article(indonesian))
+        self.assertFalse(_is_indonesian_article(source_mismatch))
 
     def test_feed_fetch_logs_http_status_and_content_size(self):
         requests_module = ModuleType("requests")
@@ -189,7 +203,10 @@ class NewsCaptureTests(unittest.TestCase):
 
         self.assertEqual(result, [])
         self.assertTrue(any("q=Harga%20beras%20naik" in url for url in attempted_urls))
-        self.assertTrue(any("q=Harga%20beras&format=rss" in url for url in attempted_urls))
+        self.assertTrue(any(
+            "q=Harga%20beras&mkt=id-ID&cc=ID&setlang=id&format=rss" in url
+            for url in attempted_urls
+        ))
         self.assertEqual(len(failures), 1)
         self.assertEqual(failures[0][0], "Harga beras")
         self.assertIn("tidak menemukan artikel", failures[0][1])
@@ -231,6 +248,7 @@ class NewsCaptureTests(unittest.TestCase):
     def test_direct_media_fallback_matches_query_and_returns_article_details(self):
         class FakePage:
             url = "https://www.cnnindonesia.com/nasional/berita"
+            language = "id-ID"
 
             def goto(self, url, **kwargs):
                 self.url = url
@@ -241,8 +259,9 @@ class NewsCaptureTests(unittest.TestCase):
                     first=SimpleNamespace(wait_for=lambda **_kwargs: None)
                 )
 
-            def evaluate(self, _script):
-                pass
+            def evaluate(self, script):
+                if "document.documentElement.lang" in script:
+                    return {"lang": self.language, "text": "Berita terbaru Indonesia"}
 
             def screenshot(self, path, **_kwargs):
                 with open(path, "wb") as screenshot_file:
@@ -289,6 +308,9 @@ class NewsCaptureTests(unittest.TestCase):
                     "title": "Gempa besar mengguncang Jakarta",
                     "link": "https://www.cnnindonesia.com/nasional/berita",
                     "summary": "Informasi gempa terkini",
+                    "source": {
+                        "href": "https://www.cnnindonesia.com",
+                    },
                 },
             ],
         }
@@ -330,6 +352,75 @@ class NewsCaptureTests(unittest.TestCase):
             )],
         )
 
+    def test_skips_article_with_non_indonesian_document_language(self):
+        class FakePage:
+            url = "https://www.kompas.com/article"
+
+            def goto(self, url, **_kwargs):
+                self.url = url
+                return SimpleNamespace(status=200)
+
+            def locator(self, _selector):
+                return SimpleNamespace(
+                    first=SimpleNamespace(wait_for=lambda **_kwargs: None)
+                )
+
+            def evaluate(self, script):
+                if "document.documentElement.lang" in script:
+                    return {"lang": "tr-TR", "text": "Dolar haberi Türkiye"}
+
+            def screenshot(self, *_args, **_kwargs):
+                raise AssertionError("Non-Indonesian page must not be screenshotted")
+
+        fake_page = FakePage()
+        fake_browser = SimpleNamespace(
+            version="131.0.0.0",
+            new_context=lambda **_kwargs: SimpleNamespace(new_page=lambda: fake_page),
+            close=lambda: None,
+        )
+        fake_playwright = SimpleNamespace(
+            chromium=SimpleNamespace(launch=lambda **_kwargs: fake_browser)
+        )
+
+        class FakePlaywrightManager:
+            def __enter__(self):
+                return fake_playwright
+
+            def __exit__(self, *_args):
+                pass
+
+        playwright_module = ModuleType("playwright")
+        playwright_module.__path__ = []
+        sync_api_module = ModuleType("playwright.sync_api")
+        sync_api_module.sync_playwright = FakePlaywrightManager
+        sync_api_module.TimeoutError = TimeoutError
+        entries = [{
+            "title": "Dolar article",
+            "link": "https://www.kompas.com/article",
+            "source": {"href": "https://www.kompas.com"},
+        }]
+
+        with tempfile.TemporaryDirectory() as output_dir:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as transcript:
+                transcript.write("[HOOK: Dolar]")
+                transcript.flush()
+                with (
+                    patch("news_capture._fetch_feed", return_value=entries),
+                    patch.dict(
+                        sys.modules,
+                        {
+                            "playwright": playwright_module,
+                            "playwright.sync_api": sync_api_module,
+                        },
+                    ),
+                ):
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output):
+                        result = capture_news_screenshots(transcript.name, output_dir)
+
+        self.assertEqual(result, [])
+        self.assertIn("lang='tr-tr'", output.getvalue())
+
     def test_captures_prioritized_articles_with_mobile_viewport(self):
         class FakePage:
             def __init__(self):
@@ -362,6 +453,8 @@ class NewsCaptureTests(unittest.TestCase):
 
             def evaluate(self, script):
                 self.evaluations.append(script)
+                if "document.documentElement.lang" in script:
+                    return {"lang": "id-ID", "text": "Berita terbaru Indonesia"}
 
             def screenshot(self, path, **_kwargs):
                 self.screenshot_count += 1
@@ -420,6 +513,14 @@ class NewsCaptureTests(unittest.TestCase):
                 "link": "https://kompas.com/report",
                 "source": {"title": "Kompas.com", "href": "https://kompas.com"},
             },
+            {
+                "title": "Antara report",
+                "link": "https://www.antaranews.com/report",
+                "source": {
+                    "title": "Antara",
+                    "href": "https://www.antaranews.com",
+                },
+            },
         ]
         rss_urls = []
 
@@ -477,19 +578,23 @@ class NewsCaptureTests(unittest.TestCase):
                 [
                     "https://tempo.co/report",
                     "https://kompas.com/report",
-                    "https://example.org/article",
+                    "https://www.antaranews.com/report",
                 ],
             )
             self.assertTrue(all(call[1]["timeout"] == 15000 for call in fake_browser.page.goto_calls))
             self.assertTrue(all(call[1]["wait_until"] == "networkidle" for call in fake_browser.page.goto_calls))
             self.assertEqual(rss_urls, [
-                "https://www.bing.com/news/search?q=Gempa%20Besar%20Jakarta&format=rss"
+                "https://www.bing.com/news/search?q=Gempa%20Besar%20Jakarta"
+                "&mkt=id-ID&cc=ID&setlang=id&format=rss"
             ])
             self.assertEqual(fake_browser.page.locator_selector, "h1")
             self.assertEqual(len(fake_browser.page.h1_waits), 3)
-            self.assertEqual(len(fake_browser.page.evaluations), 3)
-            self.assertIn("zIndex > 999", fake_browser.page.evaluations[0])
-            self.assertIn("window.innerHeight * 0.35", fake_browser.page.evaluations[0])
+            css_evaluations = [
+                script for script in fake_browser.page.evaluations
+                if "zIndex > 999" in script
+            ]
+            self.assertEqual(len(css_evaluations), 3)
+            self.assertIn("window.innerHeight * 0.35", css_evaluations[0])
             self.assertEqual(
                 fake_browser.page.load_state_waits,
                 [("domcontentloaded", {"timeout": 15000})],
