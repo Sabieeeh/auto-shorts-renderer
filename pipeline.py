@@ -956,7 +956,9 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
         ovs.append({
             "type": "kinetic_typo", "t0": hook_t0,
             "t1": min(dur, hook_t0 + (3.2 if IS_LONG else 2.8)),
-            "lines": hook_lines, "sfx": "thud", "_fixed": True,
+            "lines": hook_lines,
+            "sfx": "click" if theme_name == "vox" else "thud",
+            "_fixed": True,
         })
     if cta_text:
         cta_t0 = max(0.0, dur - 3.2)
@@ -970,13 +972,23 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     sfx_events: List[tuple] = []
     for o in ovs:
         t0 = round(o["t0"], 2)
-        variant = o.get("sfx") or SFX_DEFAULT_FOR_TYPE.get(o["type"], "hit")
+        variant = (
+            cfg.SFX_VOX_BY_TYPE.get(o["type"])
+            if theme_name == "vox" else None
+        ) or o.get("sfx") or SFX_DEFAULT_FOR_TYPE.get(o["type"], "hit")
         if variant not in SFX_VARIANTS:
             variant = "hit"
         sfx_events.append((t0, variant))
     sfx_events.sort()
 
     clips = [c for c in scan_local_clips(proj_dir, work_dir, extract_frames=False) if not any(ex in c["name"].lower() for ex in excluded)]
+    vox_news_sources = {
+        clip["key"]: clip["path"]
+        for clip in clips
+        if theme_name == "vox"
+        and clip.get("is_img")
+        and re.match(r"^(?:01_)?berita_.*\.png$", clip.get("name", "").lower())
+    }
     assert clips, "Tidak ada klip B-roll tersisa untuk dirender!"
     clips = prepare_still_clips(clips, work_dir)
 
@@ -1073,12 +1085,15 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
         shots.append({"i": i, "clip": c, "ss": ss, "dur": d_seg, "frames": fr, "t": bounds[i] / FPS, "loop": loop})
 
     for shot in shots:
+        is_news_image = shot["clip"]["key"] in vox_news_sources
         if shot["i"] == 0:
             if shot["clip"].get("still"):
                 sfx_events.append((shot["t"], "shutter"))
         else:
             transition_sfx = "shutter" if shot["clip"].get("still") else "swipe"
             sfx_events.append((shot["t"], transition_sfx))
+        if theme_name == "vox" and is_news_image:
+            sfx_events.append((shot["t"], "paper"))
 
     shots_dir = os.path.join(work_dir, "shots")
     os.makedirs(shots_dir, exist_ok=True)
@@ -1154,15 +1169,35 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     except ImportError as e:
         raise RuntimeError(f"Gagal import remotion_builder: {e}")
 
-    prepare_remotion_project(remo_dir, is_long=IS_LONG)
+    prepare_remotion_project(remo_dir, is_long=IS_LONG, theme=theme_name)
     os.makedirs(f"{remo_dir}/out", exist_ok=True); os.makedirs(f"{remo_dir}/public", exist_ok=True)
 
     _hex = lambda t: "#%02X%02X%02X" % tuple(t)
     _t = THEMES[theme_name]
     t_props = {
-        "hex": {"green": _hex(_t["g"]), "dark": _hex(_t["d"]), "mid": _hex(_t["m"]), "cream": _hex(_t["c"]), "orange": _hex(_t["a"]), "black": _hex(_t["k"])},
+        "name": theme_name,
+        "hex": {"green": _hex(_t["g"]), "dark": _hex(_t["d"]), "mid": _hex(_t["m"]), "cream": _hex(_t["c"]), "orange": _hex(_t["a"]), "black": _hex(_t["k"]), "red": _hex(_t.get("red", _t["a"]))},
         "vars": {"--g": "%d,%d,%d" % _t["g"], "--d": "%d,%d,%d" % _t["d"], "--a": "%d,%d,%d" % _t["a"], "--c": "%d,%d,%d" % _t["c"], "--v": "%d,%d,%d" % _t["v"]},
     }
+
+    news_cards: List[dict] = []
+    if theme_name == "vox":
+        for index, shot in enumerate(shots):
+            clip = shot["clip"]
+            source_path = vox_news_sources.get(clip["key"])
+            if not source_path:
+                continue
+            public_name = f"vox_news_{index:03d}.png"
+            shutil.copy2(
+                source_path,
+                os.path.join(remo_dir, "public", public_name),
+            )
+            news_cards.append({
+                "src": public_name,
+                "t0": shot["t"],
+                "dur": shot["dur"],
+                "source": "BERITA",
+            })
 
     glass_src = None
     blur_p = f"{remo_dir}/public/base_blur.mp4"
@@ -1201,7 +1236,7 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
                     print(f"[roto] Gagal overlay #{idx_ov + 1}, fallback: {str(e)[:120]}")
 
     def render_overlay(glass):
-        props = {"overlays": ovs, "fps": FPS, "durationInFrames": n_frames, "images": [], "captions": caps, "theme": t_props, "glassSrc": glass, "applyGlobalRig": RIG_ENABLED}
+        props = {"overlays": ovs, "fps": FPS, "durationInFrames": n_frames, "images": [], "newsCards": news_cards, "captions": caps, "theme": t_props, "glassSrc": glass, "applyGlobalRig": RIG_ENABLED}
         with open(f"{remo_dir}/props.json", "w") as fh: json.dump(props, fh, sort_keys=True)
 
         ov_file, codec = f"{remo_dir}/out/overlay.webm", "vp9"

@@ -201,6 +201,11 @@ THEMES = {
         g=(74, 50, 32), d=(50, 32, 20), m=(110, 78, 50),
         c=(245, 236, 220), a=(232, 163, 23), k=(20, 12, 6), v=(24, 14, 6),
     ),
+    "vox": dict(
+        g=(246, 241, 227), d=(24, 24, 24), m=(230, 57, 70),
+        c=(246, 241, 227), a=(255, 230, 0), k=(24, 24, 24), v=(24, 24, 24),
+        red=(230, 57, 70),
+    ),
 }
 """Palet tema. Setiap key = (green, dark, mid, cream, accent, black, vignette)."""
 
@@ -290,6 +295,15 @@ SFX_DEFAULT_FOR_TYPE = {
 }
 """SFX default per tipe overlay. Kalau overlay punya field 'sfx', override dipakai."""
 
+SFX_VOX_BY_TYPE = {
+    "kinetic_typo": "click",
+    "marker_quote": "paper",
+    "stat_counter": "ding",
+    "floating_card": "paper",
+    "camera_beat": "paper",
+}
+"""Pemetaan SFX khusus tema Vox untuk headline, kutipan, data, dan kartu."""
+
 SFX_GAIN_DB = -16.0
 """Attenuasi global SFX (dB relatif VO). Negatif = SFX lebih pelan dari VO."""
 
@@ -375,7 +389,7 @@ __all__ = [
     "THEMES", "DEFAULT_THEME", "DEFAULT_STYLE_NOTE",
     "MARKUP_TAGS", "TAG_TO_OVERLAY_TYPE",
     "TAG_ANCHOR_MIN_WORDS", "TAG_ANCHOR_MAX_WORDS", "TAG_ANCHOR_STOPWORDS",
-    "SFX_VARIANTS", "SFX_DEFAULT_FOR_TYPE", "SFX_GAIN_DB",
+    "SFX_VARIANTS", "SFX_DEFAULT_FOR_TYPE", "SFX_VOX_BY_TYPE", "SFX_GAIN_DB",
     "RENDER_CONCURRENCY", "WHISPER_MODEL", "WHISPER_COMPUTE_TYPE",
     "WHISPER_LANGUAGE", "REMOTION_DIR", "WORK_DIR",
     "RIG_ENABLED",

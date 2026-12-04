@@ -71,6 +71,7 @@ name: Render Video (Auto Director + Remotion)
           - api
           - malam
           - bumi
+          - vox
       note:
         description: 'Catatan khusus (mis. koordinat map, force:long, force:short)'
         required: false

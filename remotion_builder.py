@@ -37,6 +37,7 @@ export const Root: React.FC = () => {{
         overlays: [],
         fps: 30,
         images: [],
+        newsCards: [],
         captions: [],
         theme: null,
         glassSrc: null,
@@ -56,7 +57,7 @@ export const Root: React.FC = () => {{
 _OVERLAY_TSX = r"""import React, {createContext, useContext, useMemo} from "react";
 import {
   AbsoluteFill, Sequence, OffthreadVideo, useCurrentFrame, useVideoConfig, spring, interpolate,
-  Easing, staticFile,
+  Easing, staticFile, Img,
 } from "remotion";
 import {CameraMotionBlur} from "@remotion/motion-blur";
 import {evolvePath} from "@remotion/paths";
@@ -81,6 +82,153 @@ const clamp: any = {extrapolateLeft: "clamp", extrapolateRight: "clamp"};
 const SPR_SNAP = {damping: 18, stiffness: 320, mass: 0.5};
 const SPR_FLOAT = {damping: 16, stiffness: 210, mass: 0.65};
 const up = (s: any) => String(s || "").toUpperCase();
+const VOX_PAPER = "#F6F1E3";
+const VOX_INK = "#181818";
+const VOX_YELLOW = "#FFE600";
+const VOX_RED = "#E63946";
+
+const VoxPaperCanvas: React.FC = () => (
+  <AbsoluteFill style={{pointerEvents: "none", overflow: "hidden"}}>
+    <AbsoluteFill style={{backgroundColor: VOX_PAPER, opacity: 0.18}} />
+    <AbsoluteFill style={{
+      opacity: 0.18,
+      backgroundImage: "linear-gradient(rgba(24,24,24,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(24,24,24,0.12) 1px, transparent 1px)",
+      backgroundSize: "54px 54px",
+    }} />
+    <AbsoluteFill style={{
+      opacity: 0.05,
+      backgroundImage: "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.7'/%3E%3C/svg%3E\")",
+      mixBlendMode: "multiply",
+    }} />
+  </AbsoluteFill>
+);
+
+const VoxHighlighter: React.FC<any> = ({text, delay = 0, serif = false}) => {
+  const f = useCurrentFrame();
+  const {width, height} = useVideoConfig();
+  const progress = interpolate(f, [delay, delay + 12], [0, 1], clamp);
+  const safeTop = height > 1500 ? 220 : 90;
+  const safeBottom = height > 1500 ? 440 : 110;
+  const fontSize = Math.min(height > 1500 ? 76 : 48, width * 0.085);
+  const lines = wrapLines(String(text || "").split("\n"), width > height ? 34 : 18);
+
+  return (
+    <div style={{
+      position: "relative", display: "flex", flexDirection: "column", gap: 12,
+      maxWidth: width - 128, maxHeight: height - safeTop - safeBottom,
+      color: VOX_INK,
+      fontFamily: serif ? "'Merriweather', Georgia, 'Times New Roman', serif" : "Inter, Arial, sans-serif",
+      fontWeight: 800, fontSize, lineHeight: 1.16, textAlign: "center",
+    }}>
+      {lines.map((line, i) => (
+        <div key={i} style={{position: "relative", padding: "0 6px", overflow: "hidden"}}>
+          <div style={{
+            position: "absolute", left: 0, top: "12%", bottom: "8%",
+            width: `${progress * 100}%`, backgroundColor: VOX_YELLOW,
+          }} />
+          <span style={{position: "relative"}}>{line.replace(/^\*/, "")}</span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const VoxDataCard: React.FC<any> = ({o}) => {
+  const f = useCurrentFrame();
+  const {fps, width, height} = useVideoConfig();
+  const progress = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT})));
+  const isQuote = o.type === "marker_quote";
+  const raw = isQuote
+    ? (o.text || (Array.isArray(o.lines) ? o.lines.join(" ") : "") || o.label || "")
+    : (o.lines || [o.value || o.label || o.text || o.badge || "FAKTA"]);
+  const text = Array.isArray(raw) ? raw.join("\n") : String(raw);
+  const isChart = o.type === "stat_counter";
+  const isMap = o.type === "camera_beat";
+  const value = Number(o.value ?? 0);
+  const safeTop = height > 1500 ? 220 : 90;
+  const safeBottom = height > 1500 ? 440 : 110;
+
+  return (
+    <AbsoluteFill style={{
+      alignItems: "center", justifyContent: "center",
+      padding: `${safeTop}px 64px ${safeBottom}px`, boxSizing: "border-box",
+    }}>
+      <div style={{
+        position: "relative", width: "100%", maxWidth: 900,
+        padding: isChart ? "44px 38px" : "32px 34px",
+        boxSizing: "border-box", backgroundColor: VOX_PAPER,
+        color: VOX_INK, border: `3px solid ${VOX_INK}`,
+        boxShadow: `12px 12px 0 ${isChart ? VOX_RED : "rgba(24,24,24,0.2)"}`,
+        transform: `translateY(${(1 - progress) * 28}px) scale(${0.94 + progress * 0.06})`,
+        opacity: progress,
+        fontFamily: isQuote ? "'Merriweather', Georgia, 'Times New Roman', serif" : "Inter, Arial, sans-serif",
+      }}>
+        <div style={{
+          position: "absolute", top: 0, right: 0, width: 28, height: 28,
+          backgroundColor: isChart ? VOX_RED : VOX_YELLOW,
+        }} />
+        {(o.badge || o.kicker || isMap) ? (
+          <div style={{
+            display: "inline-block", marginBottom: 16, padding: "7px 12px",
+            color: VOX_INK, backgroundColor: isMap ? VOX_RED : VOX_YELLOW,
+            fontSize: 20, fontWeight: 800, letterSpacing: 2,
+          }}>{up(o.badge || o.kicker || "PETA")}</div>
+        ) : null}
+        {isChart ? (
+          <div style={{fontFamily: "Inter, Arial, sans-serif", fontSize: Math.min(112, width * 0.12), fontWeight: 900, lineHeight: 1}}>
+            {o.prefix || ""}{Math.round(value * progress).toLocaleString("id-ID")}{o.suffix || ""}
+          </div>
+        ) : (
+          <VoxHighlighter text={text} serif={isQuote} />
+        )}
+        {o.label ? (
+          <div style={{
+            marginTop: 18, fontSize: 25, lineHeight: 1.25, fontWeight: 700,
+            color: VOX_INK, borderTop: `2px solid ${VOX_INK}`, paddingTop: 14,
+          }}>{up(o.label)}</div>
+        ) : null}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+const VoxNewsCard: React.FC<any> = ({card, index}) => {
+  const f = useCurrentFrame();
+  const {fps, width, height} = useVideoConfig();
+  const entry = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT})));
+  const rotation = Math.sin(f * 0.02 + index) * 1.5;
+  const safeTop = height > 1500 ? 220 : 90;
+  const safeBottom = height > 1500 ? 440 : 110;
+  const cardW = Math.min(width - 128, 820);
+  const cardH = Math.min(height - safeTop - safeBottom - 80, 930);
+  return (
+    <AbsoluteFill style={{
+      alignItems: "center", justifyContent: "center",
+      padding: `${safeTop}px 64px ${safeBottom}px`, boxSizing: "border-box",
+      pointerEvents: "none",
+    }}>
+      <div style={{
+        position: "relative", width: cardW, maxHeight: cardH, padding: 18,
+        boxSizing: "border-box", backgroundColor: "#FFFFFF",
+        border: "1px solid rgba(24,24,24,0.22)",
+        boxShadow: "0 22px 56px rgba(24,24,24,0.32)",
+        transform: `rotate(${rotation}deg) scale(${0.92 + entry * 0.08 + f * 0.00015})`,
+        opacity: Math.min(1, entry * 2),
+      }}>
+        <div style={{
+          position: "absolute", top: 24, right: 24, zIndex: 1,
+          padding: "8px 12px", color: "#FFFFFF", backgroundColor: VOX_RED,
+          fontFamily: "Inter, Arial, sans-serif", fontSize: 16, fontWeight: 800,
+          letterSpacing: 1.5,
+        }}>{card.source || "BERITA"}</div>
+        <Img src={staticFile(card.src)} style={{
+          display: "block", width: "100%", maxHeight: cardH - 36,
+          objectFit: "contain", backgroundColor: VOX_PAPER,
+        }} />
+      </div>
+    </AbsoluteFill>
+  );
+};
 
 // Safe zone: di atas subtitle (y=1470) dan di bawah top bar (y=270)
 const ZONE = (isLand: boolean) => ({
@@ -831,6 +979,7 @@ export const Overlay: React.FC<any> = ({
   overlays = [],
   fps = 30,
   images = [],
+  newsCards = [],
   captions = [],
   theme = null,
   glassSrc = null,
@@ -839,6 +988,7 @@ export const Overlay: React.FC<any> = ({
   const C = useMemo(() => ({...DEFAULT_C, ...(theme && theme.hex ? theme.hex : {})}), [theme]);
   const vars: any = theme && theme.vars ? theme.vars : {};
   const cfg = useMemo(() => ({glass: glassSrc}), [glassSrc]);
+  const isVox = theme && theme.name === "vox";
 
   const heavyRanges = overlays
     .filter((o: any) => HEAVY_TYPES.includes(o.type))
@@ -855,7 +1005,9 @@ export const Overlay: React.FC<any> = ({
       {overlays.map((o: any, i: number) => {
         const from = Math.round(o.t0 * fps);
         const dur = Math.max(6, Math.round((o.t1 - o.t0) * fps));
-        const Comp = REG[o.type] || KineticTypo;
+        const Comp = isVox && [
+          "kinetic_typo", "marker_quote", "stat_counter", "floating_card", "camera_beat",
+        ].includes(o.type) ? VoxDataCard : (REG[o.type] || KineticTypo);
         return (
           <Sequence key={i} from={from} durationInFrames={dur}>
             <Comp o={o} dur={dur} images={images} />
@@ -869,6 +1021,12 @@ export const Overlay: React.FC<any> = ({
     <ThemeCtx.Provider value={C}>
       <CfgCtx.Provider value={cfg}>
         <AbsoluteFill style={vars}>
+          {isVox ? <VoxPaperCanvas /> : null}
+          {isVox ? newsCards.map((card: any, i: number) => (
+            <Sequence key={"vox-news-" + i} from={Math.round(card.t0 * fps)} durationInFrames={Math.max(1, Math.round(card.dur * fps))}>
+              <VoxNewsCard card={card} index={i} />
+            </Sequence>
+          )) : null}
           {applyGlobalRig ? (
             <CameraRig>{overlayLayer}</CameraRig>
           ) : (
@@ -894,6 +1052,7 @@ export const Overlay: React.FC<any> = ({
 def prepare_remotion_project(
     remo_dir: str = "/tmp/remotion_overlay",
     is_long: bool = False,
+    theme: str = "",
 ) -> None:
     out_w = 1920 if is_long else 1080
     out_h = 1080 if is_long else 1920
@@ -926,7 +1085,8 @@ def prepare_remotion_project(
         )
 
     mode_label = "LONG 1920x1080" if is_long else "SHORT 1080x1920"
-    print(f"[remotion_builder] Project ditulis ke {remo_dir} ({mode_label})")
+    theme_label = f", tema {theme}" if theme else ""
+    print(f"[remotion_builder] Project ditulis ke {remo_dir} ({mode_label}{theme_label})")
 
 
 __all__ = ["prepare_remotion_project"]
