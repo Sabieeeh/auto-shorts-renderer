@@ -118,6 +118,9 @@ def main():
         trx_files = sorted(glob.glob(f"{proj_dir}/transkrip*"))
         assert audio_files and trx_files, f"File vo/transkrip tidak ditemukan di {folder_name}"
 
+        from news_capture import capture_news_screenshots
+        capture_news_screenshots(trx_files[0], proj_dir)
+
         raw_text = open(trx_files[0], "rb").read().decode("utf-8-sig")
 
         # Tentukan mode SEBELUM import config/pipeline
@@ -281,6 +284,12 @@ def main():
     # ── CABANG 3: RENDER ───────────────────────────────────────────────────
     elif mode == "render":
         download_project_assets(drive, folder_id, proj_dir, include_media=True)
+        trx_files = sorted(glob.glob(f"{proj_dir}/transkrip*"))
+        if trx_files:
+            from news_capture import capture_news_screenshots
+            capture_news_screenshots(trx_files[0], proj_dir)
+        else:
+            print("[news] Peringatan: transkrip tidak ditemukan; tangkapan layar berita dilewati.")
         assert os.path.exists(state_path), "plan_state.json belum ada."
         state = json.load(open(state_path, encoding="utf-8"))
 

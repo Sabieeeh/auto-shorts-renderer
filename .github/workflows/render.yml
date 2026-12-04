@@ -42,7 +42,7 @@
 
 name: Render Video (Auto Director + Remotion)
 
-on:
+"on":
   workflow_dispatch:
     inputs:
       folder_name:
@@ -156,6 +156,9 @@ jobs:
           pip install --upgrade pip
           pip install -q "rembg[cpu]" onnxruntime
           pip install -r requirements.txt
+
+      - name: Install Playwright Chromium
+        run: playwright install chromium --with-deps
 
       - name: Setup Remotion project (pre-warm node_modules)
         run: |

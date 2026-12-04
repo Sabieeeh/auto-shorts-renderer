@@ -788,17 +788,24 @@ OUTPUT JSON VALID:
             if str(p.get("no", "")).isdigit()
         }
         used_clips = set()
-        for k in kal_list:
+        news_clips = [
+            clip for clip in clips
+            if re.match(r"\d{2}_berita_", clip["name"].lower())
+        ]
+        for scene_index, k in enumerate(kal_list):
             kal_txt = str(k.get("kalimat") or "").strip()
             preferred = ids.get(proposed.get(int(k["no"]), {}).get("id_klip"))
             available = [c for c in clips if c["name"] not in used_clips] or clips
-            best_c = max(
-                available,
-                key=lambda c: smart_parser.clip_match_score(
-                    f'{kal_txt} {k.get("keyword", "")}',
-                    c["name"], cache.get(c["name"], {}).get("deskripsi", ""),
-                ) + (2 if preferred and c["name"] == preferred["name"] else 0),
-            )
+            if scene_index == 0 and news_clips:
+                best_c = news_clips[0]
+            else:
+                best_c = max(
+                    available,
+                    key=lambda c: smart_parser.clip_match_score(
+                        f'{kal_txt} {k.get("keyword", "")}',
+                        c["name"], cache.get(c["name"], {}).get("deskripsi", ""),
+                    ) + (2 if preferred and c["name"] == preferred["name"] else 0),
+                )
             used_clips.add(best_c["name"])
             p = proposed.get(int(k["no"]), {})
             trig = str(p.get("frasa_trigger") or "").strip()
