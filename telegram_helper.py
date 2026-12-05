@@ -253,4 +253,28 @@ def send_approval_card(chat_id: str, state: dict) -> None:
 
     send_message(chat_id, msg, reply_markup=kb)
 
-__all__ = ["send_message", "send_message_long", "send_photo", "send_approval_card"]
+def send_clipper_preview(chat_id: str, state: dict) -> None:
+    folder = str(state.get("folder_name", "-"))
+    title = "\n".join(str(line) for line in state.get("judul", [])) or "(belum diisi)"
+    context = str(state.get("konteks", "")) or "(belum diisi)"
+    duration = float(state.get("duration_estimate", 0.0) or 0.0)
+    msg = (
+        "🎬 <b>PRATINJAU KLIPING SIAP</b>\n"
+        f"📁 <b>Folder:</b> <code>{html.escape(folder)}</code>\n"
+        f"🪝 <b>Judul:</b>\n{html.escape(title)}\n"
+        f"🗒 <b>Konteks:</b> {html.escape(context)}\n"
+        f"⏱ <b>Estimasi durasi:</b> {duration:.1f} detik\n"
+        f"🏷 <b>Sumber:</b> {html.escape(str(state.get('sumber', '')))}\n\n"
+        f"✏️ Koreksi cepat:\n"
+        f"<code>/judul {html.escape(folder)} | BARIS 1 | BARIS 2</code>\n"
+        f"<code>/konteks {html.escape(folder)} | TEKS KONTEKS</code>\n"
+        f"<code>/sumber {html.escape(folder)} | TEKS SUMBER</code>"
+    )
+    keyboard = {"inline_keyboard": [[{
+        "text": "🎞 Render Kliping",
+        "callback_data": f"clipper_render:{folder}",
+    }]]}
+    send_message(chat_id, msg, reply_markup=keyboard)
+
+
+__all__ = ["send_message", "send_message_long", "send_photo", "send_approval_card", "send_clipper_preview"]

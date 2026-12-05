@@ -24,33 +24,112 @@ def _build_root_tsx(out_w: int, out_h: int) -> str:
     return f"""import React from "react";
 import {{Composition}} from "remotion";
 import {{Overlay}} from "./Overlay";
+import {{ClipperOverlay}} from "./ClipperOverlay";
 export const Root: React.FC = () => {{
   return (
-    <Composition
-      id="Overlay"
-      component={{Overlay as any}}
-      width={{{out_w}}}
-      height={{{out_h}}}
-      fps={{30}}
-      durationInFrames={{300}}
-      defaultProps={{{{
-        overlays: [],
-        fps: 30,
-        images: [],
-        newsCards: [],
-        captions: [],
-        theme: null,
-        glassSrc: null,
-        durationInFrames: 300,
-        applyGlobalRig: true,
-      }}}}
-      calculateMetadata={{({{props}}: any) => ({{
-        durationInFrames: props.durationInFrames,
-        fps: props.fps,
-      }})}}
-    />
+    <>
+      <Composition
+        id="Overlay"
+        component={{Overlay as any}}
+        width={{{out_w}}}
+        height={{{out_h}}}
+        fps={{30}}
+        durationInFrames={{300}}
+        defaultProps={{{{
+          overlays: [],
+          fps: 30,
+          images: [],
+          newsCards: [],
+          captions: [],
+          theme: null,
+          glassSrc: null,
+          durationInFrames: 300,
+          applyGlobalRig: true,
+        }}}}
+        calculateMetadata={{({{props}}: any) => ({{
+          durationInFrames: props.durationInFrames,
+          fps: props.fps,
+        }})}}
+      />
+      <Composition
+        id="ClipperOverlay"
+        component={{ClipperOverlay as any}}
+        width={{1080}}
+        height={{1920}}
+        fps={{30}}
+        durationInFrames={{300}}
+        defaultProps={{{{
+          judul: [], konteks: "", sumber: "", words: [], durationInFrames: 300,
+        }}}}
+        calculateMetadata={{({{props}}: any) => ({{
+          durationInFrames: props.durationInFrames,
+          fps: 30,
+        }})}}
+      />
+    </>
   );
 }};
+"""
+
+
+_CLIPPER_OVERLAY_TSX = r"""import React from "react";
+import {AbsoluteFill, useCurrentFrame, useVideoConfig} from "remotion";
+import {loadFont} from "@remotion/google-fonts/Montserrat";
+
+const font: any = loadFont("normal", {weights: ["600", "700", "800"], subsets: ["latin"]});
+
+export const ClipperOverlay: React.FC<any> = ({judul = [], konteks = "", sumber = "", words = []}) => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const time = frame / fps;
+  const active = words.find((word: any) => time >= word.t0 && time < word.t1);
+  const lines = (Array.isArray(judul) ? judul : [String(judul)]).slice(0, 2);
+
+  return (
+    <AbsoluteFill style={{fontFamily: `${font.fontFamily}, 'DejaVu Sans', sans-serif`, pointerEvents: "none"}}>
+      <div style={{
+        position: "absolute", inset: "0 0 auto", height: 410,
+        background: "linear-gradient(112deg, #0F2347 0%, #1A3668 100%)",
+        borderRadius: "0 0 50% 7% / 0 0 8% 6%",
+        boxShadow: "0 12px 26px rgba(0,0,0,0.28)",
+      }} />
+      <div style={{
+        position: "absolute", top: 165, left: 80, width: 920, height: 215,
+        display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center",
+        gap: 5, textAlign: "center", color: "#FFFFFF", fontWeight: 800,
+        fontSize: Math.min(82, ...lines.map((line: string) => 900 / Math.max(line.length * 0.62, 1))),
+        lineHeight: 1.04, textShadow: "0 3px 12px rgba(0,0,0,0.38)",
+      }}>
+        {lines.map((line: string, index: number) => (
+          <div key={index} style={{color: index === lines.length - 1 ? "#FFE45C" : "#FFFFFF"}}>{line}</div>
+        ))}
+      </div>
+      <div style={{
+        position: "absolute", top: 1420, left: 52, width: 976, height: 100,
+        boxSizing: "border-box", padding: "11px 20px 9px", borderRadius: 10,
+        backgroundColor: "rgba(15,35,71,0.96)", borderLeft: "8px solid #F2C94C",
+        color: "#FFFFFF", display: "flex", flexDirection: "column", justifyContent: "center",
+        overflow: "hidden",
+      }}>
+        <div style={{display: "flex", alignItems: "center", gap: 12, minHeight: 29}}>
+          <span style={{fontSize: 17, fontWeight: 800, color: "#0F2347", backgroundColor: "#F2C94C", padding: "4px 9px", borderRadius: 3}}>KONTEKS</span>
+          <span style={{fontSize: 22, fontWeight: 700, lineHeight: 1.14, maxHeight: 50}}>{konteks}</span>
+        </div>
+        <div style={{marginTop: 4, paddingLeft: 102, color: "#C8D4EA", fontSize: 15, fontWeight: 600, lineHeight: 1.1}}>{sumber}</div>
+      </div>
+      <div style={{
+        position: "absolute", top: 1530, left: 100, width: 880, height: 110,
+        display: "flex", justifyContent: "center", alignItems: "center",
+      }}>
+        {active ? <div style={{
+          padding: "13px 28px", borderRadius: 8, backgroundColor: "rgba(0,0,0,0.72)",
+          color: "#FFFFFF", fontSize: 48, lineHeight: 1.05, fontWeight: 800,
+          textAlign: "center", textShadow: "0 2px 6px rgba(0,0,0,0.8)",
+        }}>{String(active.w || "").toUpperCase()}</div> : null}
+      </div>
+    </AbsoluteFill>
+  );
+};
 """
 
 
@@ -1063,6 +1142,7 @@ def prepare_remotion_project(
         "src/index.ts": _INDEX_TS,
         "src/Root.tsx": _build_root_tsx(out_w, out_h),
         "src/Overlay.tsx": _OVERLAY_TSX,
+        "src/ClipperOverlay.tsx": _CLIPPER_OVERLAY_TSX,
     }
 
     for d in ("src", "public", "out"):

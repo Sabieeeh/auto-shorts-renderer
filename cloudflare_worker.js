@@ -73,6 +73,16 @@ export default {
           mode: "render",
           chat_id: chatId,
         });
+      } else if (action === "clipper_render" && folderName) {
+        await answerCallback(env, cq.id, "⏳ Memulai render kliping...");
+        await sendTg(env, chatId,
+          `🎞 <b>Memulai render kliping</b> untuk folder <code>${esc(folderName)}</code>...`
+        );
+        await triggerWorkflow(env, {
+          folder_name: folderName,
+          mode: "clipper_render",
+          chat_id: chatId,
+        });
       } else if (action === "replan" && folderName) {
         await answerCallback(env, cq.id, "🔄 Menyusun ulang rencana...");
         await sendTg(
@@ -120,6 +130,11 @@ export default {
           "• <code>/render FOLDER</code> — Susun rencana & kirim preview persetujuan\n" +
           "• <code>/render FOLDER | catatan</code> — Tambah catatan (koordinat map, gaya, dll)\n" +
           "• <code>/auto FOLDER</code> — Langsung render final tanpa approval\n\n" +
+          "<b>📼 Kliping otomatis:</b>\n" +
+          "• <code>/kliping FOLDER</code> atau <code>/clipper FOLDER</code> — Buat rencana dari satu video\n" +
+          "• <code>/judul FOLDER | BARIS 1 | BARIS 2</code> — Koreksi judul\n" +
+          "• <code>/konteks FOLDER | TEKS</code> — Koreksi konteks\n" +
+          "• <code>/sumber FOLDER | TEKS</code> — Koreksi sumber\n\n" +
           "<b>🎬 Mode otomatis:</b>\n" +
           "• VO ≤ 75 dtk → <b>SHORT</b> (1080×1920 vertikal)\n" +
           "• VO &gt; 75 dtk → <b>LONG</b> (1920×1080 horizontal)\n" +
@@ -139,6 +154,20 @@ export default {
           "<code>[CARD: BADGE | VALUE | SUB]</code>, <code>[DRAW: circle|LABEL]</code>,\n" +
           "<code>[MAP: LOKASI]</code>, <code>[HOOK: L1 | L2]</code>, <code>[CTA: TEKS]</code>"
         );
+        return new Response("OK", { status: 200 });
+      }
+
+      // ── /kliping FOLDER dan alias /clipper FOLDER ───────────────────
+      if (text.startsWith("/kliping ") || text.startsWith("/clipper ")) {
+        const folderName = text.slice(text.indexOf(" ") + 1).trim();
+        if (!folderName) {
+          await sendTg(env, chatId, "⚠️ Format: <code>/kliping NAMA_FOLDER</code>");
+          return new Response("OK", { status: 200 });
+        }
+        await sendTg(env, chatId,
+          `📼 <b>Memproses video sumber</b> di folder <code>${esc(folderName)}</code>...`
+        );
+        await triggerWorkflow(env, {folder_name: folderName, mode: "clipper", chat_id: chatId});
         return new Response("OK", { status: 200 });
       }
 
@@ -169,8 +198,32 @@ export default {
         );
         await triggerWorkflow(env, {
           folder_name: folderName,
-          mode: isAuto ? "auto" : "plan",
+          mode: isAuto ? "auto" : "clipper_render",
           note,
+          chat_id: chatId,
+        });
+        return new Response("OK", { status: 200 });
+      }
+
+      // ── Edit metadata kliping ──────────────────────────────────────
+      const clipperEditPrefixes = ["/judul ", "/konteks ", "/sumber "];
+      if (clipperEditPrefixes.some((prefix) => text.startsWith(prefix))) {
+        const rest = text.slice(text.indexOf(" ") + 1).trim();
+        const folderName = (rest.split("|")[0] || "").trim();
+        if (!folderName || !rest.includes("|")) {
+          await sendTg(env, chatId,
+            "⚠️ Format: <code>/judul FOLDER | BARIS 1 | BARIS 2</code>, " +
+            "<code>/konteks FOLDER | TEKS</code>, atau <code>/sumber FOLDER | TEKS</code>"
+          );
+          return new Response("OK", { status: 200 });
+        }
+        await sendTg(env, chatId,
+          `✏️ <b>Memperbarui metadata kliping</b> untuk <code>${esc(folderName)}</code>...`
+        );
+        await triggerWorkflow(env, {
+          folder_name: folderName,
+          mode: "clipper_edit",
+          edit_cmd: text,
           chat_id: chatId,
         });
         return new Response("OK", { status: 200 });

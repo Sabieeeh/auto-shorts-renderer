@@ -13,9 +13,11 @@ from drive_helper import (
     get_drive_service,
     find_folder,
     download_project_assets,
+    download_file,
+    list_folder_files,
     upload_or_update_file,
 )
-from telegram_helper import send_message, send_message_long, send_approval_card
+from telegram_helper import send_message, send_message_long, send_approval_card, send_clipper_preview
 
 
 def _read_inputs() -> dict:
@@ -28,7 +30,7 @@ def _read_inputs() -> dict:
     model = os.environ.get("AUTO_MODEL", "claude-sonnet-4-6").strip()
 
     assert folder_name, "INPUT_FOLDER_NAME kosong!"
-    if mode not in ("plan", "render", "auto", "edit"):
+    if mode not in ("plan", "render", "auto", "edit", "clipper", "clipper_plan", "clipper_edit", "clipper_render"):
         raise ValueError(f"INPUT_MODE tidak valid: '{mode}'")
 
     return {
@@ -36,6 +38,22 @@ def _read_inputs() -> dict:
         "theme_override": theme_override, "project_note": project_note,
         "edit_cmd": edit_cmd, "chat_id": chat_id, "model": model,
     }
+
+
+def _download_clipper_files(drive, folder_id: str, proj_dir: str,
+                            include_video: bool = True, include_state: bool = True) -> list:
+    video_exts = (".mp4", ".mov", ".mkv", ".webm")
+    allowed_notes = {"catatan.txt", "konteks.txt"}
+    downloaded = []
+    for item in list_folder_files(drive, folder_id):
+        name = item["name"]
+        lower = name.lower()
+        is_video = lower.endswith(video_exts) and not lower.startswith(("clipper_", "short_", "long_"))
+        if (include_video and is_video) or lower in allowed_notes or (include_state and lower == "clipper_state.json"):
+            target = os.path.join(proj_dir, name)
+            download_file(drive, item["id"], target)
+            downloaded.append(name)
+    return downloaded
 
 
 def _resolve_force_mode(note: str) -> str:
@@ -105,6 +123,56 @@ def main():
     folder = find_folder(drive, folder_name)
     folder_id = folder["id"]
     print(f"[Drive] Folder ditemukan: {folder['name']} ({folder_id})")
+
+    # Clipper memiliki state, planner, dan renderer sendiri; mode lama tetap di bawah.
+    if mode in ("clipper", "clipper_plan", "clipper_edit", "clipper_render"):
+        from clipper_pipeline import apply_clipper_edit, build_clipper_plan, render_clipper_video
+
+        os.makedirs(proj_dir, exist_ok=True)
+        remote_files = list_folder_files(drive, folder_id)
+        has_clipper_state = any(item["name"].lower() == "clipper_state.json" for item in remote_files)
+        if mode == "clipper_render" and not has_clipper_state:
+            mode = "plan"
+        else:
+            _download_clipper_files(
+                drive, folder_id, proj_dir,
+                include_video=(mode in ("clipper", "clipper_plan", "clipper_render")),
+                include_state=(mode in ("clipper_edit", "clipper_render")),
+            )
+            clipper_state_path = os.path.join(proj_dir, "clipper_state.json")
+            if mode in ("clipper", "clipper_plan"):
+                send_message(chat_id, f"⏳ <b>Menyusun kliping:</b> <code>{html.escape(folder_name)}</code>...")
+                state = build_clipper_plan(proj_dir, work_dir)
+                state["folder_name"] = folder["name"]
+            elif mode == "clipper_edit":
+                if not os.path.isfile(clipper_state_path):
+                    raise FileNotFoundError("clipper_state.json belum tersedia; jalankan /kliping terlebih dahulu.")
+                with open(clipper_state_path, encoding="utf-8") as state_file:
+                    state = json.load(state_file)
+                state = apply_clipper_edit(state, edit_cmd)
+            else:
+                if not os.path.isfile(clipper_state_path):
+                    raise FileNotFoundError("clipper_state.json tidak ditemukan di folder Drive.")
+                with open(clipper_state_path, encoding="utf-8") as state_file:
+                    state = json.load(state_file)
+                remo_dir = os.environ.get("REMOTION_DIR", "/tmp/remotion_overlay")
+                final_mp4 = render_clipper_video(state, proj_dir, work_dir, remo_dir)
+                uploaded = upload_or_update_file(
+                    drive, folder_id, final_mp4, os.path.basename(final_mp4), "video/mp4"
+                )
+                link = uploaded.get("webViewLink", "https://drive.google.com")
+                send_message(
+                    chat_id,
+                    f"✅ <b>KLIPING SELESAI</b>\n📁 <code>{html.escape(os.path.basename(final_mp4))}</code>\n"
+                    f"🔗 <a href=\"{html.escape(link, quote=True)}\">Buka video di Google Drive</a>",
+                )
+                return
+
+            with open(clipper_state_path, "w", encoding="utf-8") as state_file:
+                json.dump(state, state_file, ensure_ascii=False, indent=2)
+            upload_or_update_file(drive, folder_id, clipper_state_path, "clipper_state.json", "application/json")
+            send_clipper_preview(chat_id, state)
+            return
 
     state: dict = {}
     plan_mode: str = "SHORT"

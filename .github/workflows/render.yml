@@ -59,6 +59,9 @@ name: Render Video (Auto Director + Remotion)
           - render
           - auto
           - edit
+          - clipper
+          - clipper_edit
+          - clipper_render
       theme:
         description: 'Tema warna visual'
         required: false
