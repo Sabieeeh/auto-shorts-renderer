@@ -130,17 +130,17 @@ export default {
           "• <code>/render FOLDER</code> — Susun rencana & kirim preview persetujuan\n" +
           "• <code>/render FOLDER | catatan</code> — Tambah catatan (koordinat map, gaya, dll)\n" +
           "• <code>/auto FOLDER</code> — Langsung render final tanpa approval\n\n" +
-          "<b>📼 Kliping otomatis:</b>\n" +
-          "• <code>/kliping FOLDER</code> atau <code>/clipper FOLDER</code> — Buat rencana dari satu video\n" +
-          "• <code>/judul FOLDER | BARIS 1 | BARIS 2</code> — Koreksi judul\n" +
-          "• <code>/konteks FOLDER | TEKS</code> — Koreksi konteks\n" +
-          "• <code>/sumber FOLDER | TEKS</code> — Koreksi sumber\n\n" +
+          "<b>✂️ Mode Kliping (1 Video Mentah):</b>\n" +
+          "• <code>/kliping FOLDER</code> — analisis 1 video mentah &amp; kirim preview kliping (alias: <code>/clipper FOLDER</code>)\n" +
+          "• <code>/judul FOLDER | BARIS 1 | BARIS 2</code> — ganti judul kliping\n" +
+          "• <code>/konteks FOLDER | TEKS</code> — ganti konteks kliping\n" +
+          "• <code>/sumber FOLDER | TEKS</code> — ganti kredit sumber\n\n" +
           "<b>🎬 Mode otomatis:</b>\n" +
           "• VO ≤ 75 dtk → <b>SHORT</b> (1080×1920 vertikal)\n" +
           "• VO &gt; 75 dtk → <b>LONG</b> (1920×1080 horizontal)\n" +
           "• Override: <code>/render FOLDER | force:long</code> atau <code>force:short</code>\n\n" +
           "<b>✏️ Edit rencana (setelah preview):</b>\n" +
-          "• <code>/tema FOLDER | hutan</code> — ganti tema (hutan/laut/api/malam/bumi)\n" +
+          "• <code>/tema FOLDER | hutan</code> — ganti tema (hutan/laut/api/malam/bumi/vox)\n" +
           "• <code>/hook FOLDER | BARIS 1 | BARIS 2</code> — ganti hook\n" +
           "• <code>/cta FOLDER | TEKS</code> — ganti CTA\n" +
           "• <code>/hapus FOLDER | 3, 5-7</code> — hapus overlay\n" +
