@@ -6,7 +6,6 @@ import os
 import json
 import glob
 import html
-from typing import Optional
 
 # Modul yang TIDAK bergantung pada VIDEO_MODE
 from audio_utils import probe, tighten_vo, align_whisper
@@ -16,7 +15,7 @@ from drive_helper import (
     download_project_assets,
     upload_or_update_file,
 )
-from telegram_helper import send_message, send_message_long, send_photo, send_approval_card
+from telegram_helper import send_message, send_message_long, send_approval_card
 
 
 def _read_inputs() -> dict:
@@ -127,63 +126,6 @@ def main():
             or "shotlist" in os.path.basename(f).lower()
         ])
 
-        from news_capture import capture_news_screenshots, is_news_disabled
-        news_previews: list[tuple[str, str, str]] = []
-        news_upload_failures: list[str] = []
-        news_failure: Optional[tuple[str, str]] = None
-
-        def _save_news_capture(path: str, title: str, source_url: str) -> None:
-            news_previews.append((path, title, source_url))
-            try:
-                upload_or_update_file(
-                    drive, folder_id, path, os.path.basename(path), "image/png"
-                )
-            except Exception as error:
-                news_upload_failures.append(path)
-                print(f"[news] Peringatan: upload Drive gagal untuk {path}: {error}")
-
-        def _report_news_failure(query: str, reason: str) -> None:
-            nonlocal news_failure
-            news_failure = (query, reason)
-
-        def _send_news_previews() -> None:
-            if news_upload_failures:
-                send_message(
-                    chat_id,
-                    "⚠️ Sebagian screenshot berita gagal diunggah ke Drive; "
-                    "foto tetap dikirim ke chat, tetapi mungkin tidak tersedia saat render.",
-                )
-            for path, title, source_url in news_previews:
-                caption = (
-                    f"📰 <b>{html.escape(title)}</b>\n"
-                    f"🔗 {html.escape(source_url, quote=True)}"
-                )
-                if not send_photo(chat_id, path, caption):
-                    send_message(
-                        chat_id,
-                        f"⚠️ Pratinjau screenshot berita gagal dikirim: "
-                        f"<code>{html.escape(os.path.basename(path))}</code>",
-                    )
-
-        if not shotlist_files and not is_news_disabled(raw_text):
-            news_screenshots = capture_news_screenshots(
-                trx_files[0],
-                proj_dir,
-                on_capture=_save_news_capture,
-                on_failure=_report_news_failure,
-            )
-            if not news_screenshots:
-                failed_query, failure_reason = news_failure or (
-                    "tidak tersedia",
-                    "query tidak menghasilkan screenshot valid",
-                )
-                send_message(
-                    chat_id,
-                    "⚠️ Auto-screenshot berita gagal "
-                    f'(query: "{html.escape(failed_query)}" — '
-                    f"{html.escape(failure_reason)}), memakai stok klip Drive",
-                )
-        
         if shotlist_files:
             vo_padat = audio_files[0]  # JANGAN POTONG JEDA untuk Dokumenter
         else:
@@ -256,7 +198,6 @@ def main():
             upload_or_update_file(drive, folder_id, state_path, "plan_state.json", "application/json")
 
             card_text = format_shotlist_card(shotlist, resolution)
-            _send_news_previews()
             send_message(chat_id, card_text)
 
             if mode == "plan":
@@ -301,11 +242,9 @@ def main():
         upload_or_update_file(drive, folder_id, state_path, "plan_state.json", "application/json")
 
         if mode == "plan":
-            _send_news_previews()
             send_approval_card(chat_id, state)
             return
 
-        _send_news_previews()
         send_message(chat_id, f"🚀 <b>Auto-render:</b> <code>{html.escape(folder_name)}</code> ({plan_mode})...")
 
     # ── CABANG 2: EDIT ─────────────────────────────────────────────────────
