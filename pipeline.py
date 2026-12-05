@@ -930,6 +930,7 @@ def _safe_rm(path: str) -> None:
 
 def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str = REMOTION_DIR) -> str:
     os.makedirs(work_dir, exist_ok=True)
+    studio_style = os.environ.get("STUDIO_STYLE") == "1"
     vo_path = os.path.join(work_dir, "VO_padat.wav")
     if not os.path.exists(vo_path):
         audio_cands = sorted(glob.glob(f"{proj_dir}/*.mp3") + glob.glob(f"{proj_dir}/*.m4a") + glob.glob(f"{proj_dir}/*.wav"))
@@ -1257,8 +1258,23 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
                     o["_rotoDisabled"] = True
                     print(f"[roto] Gagal overlay #{idx_ov + 1}, fallback: {str(e)[:120]}")
 
+    legacy_ovs = ovs
+    studio_overlay_file = None
+    if studio_style:
+        from studio_adapter import build_studio_props, studio_overlay_indices
+
+        studio_props = build_studio_props(
+            ovs, dur, FPS, "long" if IS_LONG else "short"
+        )
+        studio_indices = set(studio_overlay_indices(ovs, dur))
+        legacy_ovs = [
+            overlay for index, overlay in enumerate(ovs) if index not in studio_indices
+        ]
+        with open(f"{remo_dir}/studio_props.json", "w") as fh:
+            json.dump(studio_props, fh, sort_keys=True)
+
     def render_overlay(glass):
-        props = {"overlays": ovs, "fps": FPS, "durationInFrames": n_frames, "images": [], "newsCards": news_cards, "captions": caps, "theme": t_props, "glassSrc": glass, "applyGlobalRig": RIG_ENABLED}
+        props = {"overlays": legacy_ovs, "fps": FPS, "durationInFrames": n_frames, "images": [], "newsCards": news_cards, "captions": caps, "theme": t_props, "glassSrc": glass, "applyGlobalRig": RIG_ENABLED}
         with open(f"{remo_dir}/props.json", "w") as fh: json.dump(props, fh, sort_keys=True)
 
         ov_file, codec = f"{remo_dir}/out/overlay.webm", "vp9"
@@ -1271,12 +1287,34 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
             sh(["npx", "remotion", "render", "src/index.ts", "Overlay", ov_file, "--props=props.json", "--codec=prores", "--prores-profile=4444", "--pixel-format=yuva444p10le", "--image-format=png", "--overwrite", f"--concurrency={conc}"], cwd=remo_dir)
         return ov_file, codec
 
+    def render_studio_overlay(codec):
+        studio_file = f"{remo_dir}/out/studio_overlay.webm" if codec == "vp9" else f"{remo_dir}/out/studio_overlay.mov"
+        command = [
+            "npx", "remotion", "render", "src/index-studio.ts", "StudioOverlay",
+            studio_file, "--props=studio_props.json", "--image-format=png",
+            "--overwrite", f"--concurrency={conc}",
+        ]
+        if codec == "vp9":
+            command.extend([
+                "--codec=vp9", "--pixel-format=yuva420p", "--crf=18",
+            ])
+        else:
+            command.extend([
+                "--codec=prores", "--prores-profile=4444",
+                "--pixel-format=yuva444p10le",
+            ])
+        sh(command, cwd=remo_dir)
+        return studio_file
+
     try:
         overlay_file, used_codec = render_overlay(glass_src)
     except Exception as e:
         if glass_src is None: raise
         print(f"[peringatan] Render dgn latar kaca gagal ({str(e)[-300:]}); mengulang tanpa latar kaca...")
         overlay_file, used_codec = render_overlay(None)
+
+    if studio_style:
+        studio_overlay_file = render_studio_overlay(used_codec)
 
     for p in roto_tmp_files: _safe_rm(p)
 
@@ -1301,12 +1339,21 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     out_name = f"{prefix}_{slug}.mp4"
     final_mp4 = os.path.join(work_dir, out_name)
 
-    fc_final = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
-    ov_in = ["-c:v", "libvpx-vp9", "-i", overlay_file] if used_codec == "vp9" else ["-i", overlay_file]
-    sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4] + ov_in + ["-i", mix_wav, "-filter_complex", fc_final, "-map", "[v]", "-map", "2:a", "-frames:v", str(n_frames), "-shortest", "-c:v", "libx264", "-crf", str(FINAL_CRF), "-maxrate", FINAL_MAXRATE, "-bufsize", "20M", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", final_mp4])
+    legacy_overlay_in = ["-c:v", "libvpx-vp9", "-i", overlay_file] if used_codec == "vp9" else ["-i", overlay_file]
+    if studio_overlay_file:
+        studio_overlay_in = ["-c:v", "libvpx-vp9", "-i", studio_overlay_file] if used_codec == "vp9" else ["-i", studio_overlay_file]
+        ov_in = studio_overlay_in + legacy_overlay_in
+        fc_final = "[1:v]format=rgba[studio];[2:v]format=rgba[ov];[0:v][studio]overlay=0:0:format=auto[base];[base][ov]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
+        audio_input = "3:a"
+    else:
+        ov_in = legacy_overlay_in
+        fc_final = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
+        audio_input = "2:a"
+    sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4] + ov_in + ["-i", mix_wav, "-filter_complex", fc_final, "-map", "[v]", "-map", audio_input, "-frames:v", str(n_frames), "-shortest", "-c:v", "libx264", "-crf", str(FINAL_CRF), "-maxrate", FINAL_MAXRATE, "-bufsize", "20M", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", final_mp4])
 
     try:
         _safe_rm(base_mp4); _safe_rm(blur_p); _safe_rm(mix_wav); _safe_rm(stem_wav); _safe_rm(overlay_file)
+        if studio_overlay_file: _safe_rm(studio_overlay_file)
         _safe_rm(os.path.join(work_dir, "stills")); _safe_rm(os.path.join(work_dir, "frames")); _safe_rm(os.path.join(work_dir, "phone.png"))
     except Exception as e:
         print(f"[cleanup] ringan gagal: {str(e)[:120]}")

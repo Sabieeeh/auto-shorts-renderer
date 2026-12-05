@@ -1156,6 +1156,19 @@ def prepare_remotion_project(
         with open(full, "w", encoding="utf-8") as fh:
             fh.write(txt)
 
+    if os.environ.get("STUDIO_STYLE") == "1":
+        studio_dir = os.path.join(os.path.dirname(__file__), "remotion_studio")
+        shutil.copytree(
+            studio_dir,
+            os.path.join(remo_dir, "src", "studio"),
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("CLAUDE.md"),
+        )
+        shutil.copy2(
+            os.path.join(studio_dir, "index-studio.ts"),
+            os.path.join(remo_dir, "src", "index-studio.ts"),
+        )
+
     source_sfx = os.path.join(os.path.dirname(__file__), "public", "sfx")
     if os.path.isdir(source_sfx):
         shutil.copytree(

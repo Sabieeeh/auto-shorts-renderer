@@ -1,0 +1,186 @@
+{
+ "_catatan": "Waktu start/end adalah PERKIRAAN (~2,5 kata/detik); ganti dengan timestamp Whisper. 'clips' hanya catatan footage. preview=true hanya untuk uji still; pipeline mengirim false.",
+ "format": "short",
+ "fps": 30,
+ "scenes": [
+  {
+   "id": "s1",
+   "start": 0,
+   "end": 8.5,
+   "clips": [
+    "01_"
+   ],
+   "elements": [
+    {
+     "type": "stamp",
+     "at": 0.3,
+     "dur": 4.2,
+     "anchor": "tc",
+     "text": "Bahaya"
+    },
+    {
+     "type": "focus",
+     "at": 0.8,
+     "dur": 4.5,
+     "anchor": "c",
+     "size": 420
+    },
+    {
+     "type": "stat",
+     "at": 5.0,
+     "dur": 3.3,
+     "anchor": "tc",
+     "value": "0",
+     "label": "paku dipakai",
+     "caption": "di seluruh rumah Kanekes",
+     "width": 720,
+     "rotate": 2
+    }
+   ]
+  },
+  {
+   "id": "s2",
+   "start": 8.5,
+   "end": 17.5,
+   "clips": [
+    "03_",
+    "04_"
+   ],
+   "elements": [
+    {
+     "type": "card",
+     "at": 0.3,
+     "dur": 8.4,
+     "anchor": "tl",
+     "kicker": "KANEKES",
+     "headline": "Rumah panggung",
+     "lines": [
+      "Tiang kayu",
+      "Dinding bilik bambu",
+      "Atap ijuk / daun kiray"
+     ],
+     "width": 760,
+     "rotate": -2,
+     "from": "left"
+    }
+   ]
+  },
+  {
+   "id": "s3",
+   "start": 17.5,
+   "end": 24,
+   "clips": [
+    "11_",
+    "06_"
+   ],
+   "elements": [
+    {
+     "type": "card",
+     "at": 0.3,
+     "dur": 6.2,
+     "anchor": "tr",
+     "kicker": "ARSITEKTUR ADAT",
+     "headline": "Sejuk & selaras bukit",
+     "width": 700,
+     "rotate": 2,
+     "from": "right"
+    }
+   ]
+  },
+  {
+   "id": "s4",
+   "start": 24,
+   "end": 35,
+   "clips": [
+    "09_",
+    "01_"
+   ],
+   "elements": [
+    {
+     "type": "card",
+     "at": 0.3,
+     "dur": 10.4,
+     "anchor": "tc",
+     "kicker": "MATERIAL",
+     "headline": "Kayu · bambu · ijuk",
+     "lines": [
+      "Kering dan mudah menyulut",
+      "Api cepat merambat"
+     ],
+     "rotate": -1.5,
+     "from": "top"
+    },
+    {
+     "type": "stamp",
+     "at": 5.5,
+     "dur": 4.5,
+     "anchor": "c",
+     "text": "Mudah terbakar",
+     "rotate": -6
+    }
+   ]
+  },
+  {
+   "id": "s5",
+   "start": 35,
+   "end": 42.5,
+   "clips": [
+    "10_",
+    "07_"
+   ],
+   "elements": [
+    {
+     "type": "card",
+     "at": 0.3,
+     "dur": 7,
+     "anchor": "tl",
+     "kicker": "AKSES",
+     "headline": "Mobil pemadam",
+     "lines": [
+      "Rumah berdempetan",
+      "Perbukitan tak bisa ditembus"
+     ],
+     "strikeAt": 3.0,
+     "width": 820,
+     "rotate": 1.2,
+     "from": "left"
+    },
+    {
+     "type": "stamp",
+     "at": 4.8,
+     "dur": 2.4,
+     "anchor": "c",
+     "text": "Tak terjangkau",
+     "rotate": -7
+    }
+   ]
+  },
+  {
+   "id": "s6",
+   "start": 42.5,
+   "end": 49,
+   "clips": [
+    "12_",
+    "08_"
+   ],
+   "elements": [
+    {
+     "type": "card",
+     "at": 0.3,
+     "dur": 6.2,
+     "anchor": "tc",
+     "kicker": "ATURAN ADAT",
+     "headline": "Dijaga ketat",
+     "lines": [
+      "Lindungi warisan budaya",
+      "Cegah bencana api"
+     ],
+     "width": 760,
+     "rotate": 1,
+     "from": "bottom"
+    }
+   ]
+  }
+ ],
+ "preview": true
+}
