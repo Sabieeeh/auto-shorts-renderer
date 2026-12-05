@@ -160,6 +160,7 @@ const CfgCtx = createContext<any>({glass: null});
 const clamp: any = {extrapolateLeft: "clamp", extrapolateRight: "clamp"};
 const SPR_SNAP = {damping: 18, stiffness: 320, mass: 0.5};
 const SPR_FLOAT = {damping: 16, stiffness: 210, mass: 0.65};
+const ENTER_FRAMES = 6;
 const up = (s: any) => String(s || "").toUpperCase();
 const VOX_PAPER = "#F6F1E3";
 const VOX_INK = "#181818";
@@ -185,7 +186,7 @@ const VoxPaperCanvas: React.FC = () => (
 const VoxHighlighter: React.FC<any> = ({text, delay = 0, serif = false}) => {
   const f = useCurrentFrame();
   const {width, height} = useVideoConfig();
-  const progress = interpolate(f, [delay, delay + 12], [0, 1], clamp);
+  const progress = interpolate(f, [delay, delay + ENTER_FRAMES], [0, 1], clamp);
   const safeTop = height > 1500 ? 220 : 90;
   const safeBottom = height > 1500 ? 440 : 110;
   const fontSize = Math.min(height > 1500 ? 76 : 48, width * 0.085);
@@ -215,7 +216,7 @@ const VoxHighlighter: React.FC<any> = ({text, delay = 0, serif = false}) => {
 const VoxDataCard: React.FC<any> = ({o}) => {
   const f = useCurrentFrame();
   const {fps, width, height} = useVideoConfig();
-  const progress = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT})));
+  const progress = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT, durationInFrames: ENTER_FRAMES})));
   const isQuote = o.type === "marker_quote";
   const raw = isQuote
     ? (o.text || (Array.isArray(o.lines) ? o.lines.join(" ") : "") || o.label || "")
@@ -274,7 +275,7 @@ const VoxDataCard: React.FC<any> = ({o}) => {
 const VoxNewsCard: React.FC<any> = ({card, index}) => {
   const f = useCurrentFrame();
   const {fps, width, height} = useVideoConfig();
-  const entry = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT})));
+  const entry = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT, durationInFrames: ENTER_FRAMES})));
   const rotation = Math.sin(f * 0.02 + index) * 1.5;
   const safeTop = height > 1500 ? 220 : 90;
   const safeBottom = height > 1500 ? 440 : 110;
@@ -354,7 +355,7 @@ const wrapLines = (rawLines: string[], maxChars = 19): string[] => {
 
 const MotionStage: React.FC<any> = ({dur, children, driftDir = -1}) => {
   const f = useCurrentFrame();
-  const outStart = Math.max(1, dur - 10);
+  const outStart = Math.max(1, dur - ENTER_FRAMES);
   const outP = interpolate(f, [outStart, dur], [0, 1], {...clamp, easing: Easing.in(Easing.cubic)});
   const opacity = 1 - outP;
   const scale = 1 - outP * 0.04;
@@ -373,7 +374,7 @@ const MotionStage: React.FC<any> = ({dur, children, driftDir = -1}) => {
 const WipeReveal: React.FC<any> = ({delay = 0, children, style = {}}) => {
   const f = useCurrentFrame();
   const {fps} = useVideoConfig();
-  const p = Math.min(1, Math.max(0, spring({frame: f - delay, fps, config: SPR_SNAP})));
+  const p = Math.min(1, Math.max(0, spring({frame: f - delay, fps, config: SPR_SNAP, durationInFrames: ENTER_FRAMES})));
   return (
     <div style={{overflow: "hidden", padding: "0.08em 0", margin: "-0.08em 0", ...style}}>
       <div style={{
@@ -446,7 +447,7 @@ const PathCallout: React.FC<{d?: string; color?: string; startFrame?: number}> =
 }) => {
   const f = useCurrentFrame();
   const {fps} = useVideoConfig();
-  const prog = Math.min(1, Math.max(0, spring({frame: f - startFrame, fps, config: SPR_SNAP})));
+  const prog = Math.min(1, Math.max(0, spring({frame: f - startFrame, fps, config: SPR_SNAP, durationInFrames: ENTER_FRAMES})));
   const evo = evolvePath(prog, d);
   return (
     <svg width="700" height="300" viewBox="0 0 700 300" style={{overflow: "visible"}}>
@@ -497,7 +498,7 @@ const RotoTypo: React.FC<any> = ({o, dur}) => {
         {lines.map((raw, i) => {
           const l = raw.replace(/^\*/, "");
           const isAccent = raw.startsWith("*") || i === lines.length - 1;
-          const p = Math.min(1, Math.max(0, spring({frame: f - i * 3, fps, config: SPR_SNAP})));
+          const p = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_SNAP, durationInFrames: ENTER_FRAMES})));
           return (
             <div key={i} style={{
               fontFamily: F_COND, fontWeight: 700,
@@ -538,8 +539,8 @@ const KineticTypo: React.FC<any> = ({o, dur}) => {
   const accentIdx = starIdx >= 0 ? starIdx : (lines.length > 1 ? lines.length - 1 : -1);
   const isCTA = !!o._is_cta;
 
-  const entry = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_SNAP})));
-  const lineGrow = Math.min(1, Math.max(0, spring({frame: f - 2, fps, config: SPR_SNAP})));
+  const entry = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_SNAP, durationInFrames: ENTER_FRAMES})));
+  const lineGrow = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_SNAP, durationInFrames: ENTER_FRAMES})));
 
   // Safe zone vertikal: CTA agak naik agar tidak bertabrakan dengan subtitle
   const boxH = isLand ? 480 : (isCTA ? 460 : 620);
@@ -648,7 +649,7 @@ const MarkerQuote: React.FC<any> = ({o, dur}) => {
   const fs = fitSize(longest, isLand ? 48 : 48, isLand ? 1280 : 780);
   const lh = Math.round(fs * 1.26);
 
-  const barGrow = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_SNAP})));
+  const barGrow = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_SNAP, durationInFrames: ENTER_FRAMES})));
   const blockH = 56 + lines.length * lh + 24;
   const topY = Math.round(zoneMid(isLand) - blockH / 2);
   const leftX = isLand ? 220 : 76;
@@ -671,7 +672,7 @@ const MarkerQuote: React.FC<any> = ({o, dur}) => {
         }} />
 
         <div style={{paddingLeft: 28}}>
-          <WipeReveal delay={1}>
+          <WipeReveal>
             <div style={{
               fontFamily: F_COND, fontWeight: 700, fontSize: 22, letterSpacing: 4,
               color: C.orange, marginBottom: 10,
@@ -681,11 +682,11 @@ const MarkerQuote: React.FC<any> = ({o, dur}) => {
           </WipeReveal>
 
           {lines.map((ln, i) => (
-            <WipeReveal key={i} delay={3 + i * 3}>
+            <WipeReveal key={i}>
               <div style={{
                 fontWeight: 800, fontSize: fs, lineHeight: `${lh}px`, color: C.cream,
               }}>
-                <HighlightedSentence text={ln} delay={6 + i * 3} color={C.orange} ink={C.black} />
+                <HighlightedSentence text={ln} color={C.orange} ink={C.black} />
               </div>
             </WipeReveal>
           ))}
@@ -700,7 +701,7 @@ const StatCounter: React.FC<any> = ({o, dur}) => {
   const f = useCurrentFrame();
   const {fps, width, height} = useVideoConfig();
   const isLand = width > height;
-  const p = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT})));
+  const p = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT, durationInFrames: ENTER_FRAMES})));
 
   const rawNum = Number(o.value ?? String(o.number || "0").replace(/[^0-9.-]/g, "")) || 0;
   const curVal = Math.round(rawNum * p);
@@ -766,7 +767,7 @@ const DrawOn: React.FC<any> = ({o, dur}) => {
   const f = useCurrentFrame();
   const {fps, width, height} = useVideoConfig();
   const isLand = width > height;
-  const p = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT})));
+  const p = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT, durationInFrames: ENTER_FRAMES})));
 
   const shape = o.shape || "circle";
   const label = (o.label || o.text || "").toUpperCase();
@@ -828,7 +829,7 @@ const FloatingCard: React.FC<any> = ({o, dur}) => {
   const {fps, width, height} = useVideoConfig();
   const isLand = width > height;
 
-  const entry = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT})));
+  const entry = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT, durationInFrames: ENTER_FRAMES})));
   const bobY = Math.sin(f * 0.09) * 6;
   const sweepX = interpolate(f, [6, 28], [-120, 220], {...clamp, easing: Easing.inOut(Easing.quad)});
 
@@ -893,7 +894,7 @@ const FloatingCard: React.FC<any> = ({o, dur}) => {
               </div>
             ) : null}
             {subTxt ? (
-              <WipeReveal delay={6}>
+              <WipeReveal>
                 <div style={{
                   fontFamily: F_DISPLAY, fontWeight: 700, fontSize: isLand ? 26 : 30,
                   color: C.orange, letterSpacing: 1.5,
@@ -905,7 +906,7 @@ const FloatingCard: React.FC<any> = ({o, dur}) => {
           </div>
           <div style={{flex: "1 1 70%", minWidth: 0}}>
             {vLines.map((ln, i) => (
-              <WipeReveal key={i} delay={2 + i * 3}>
+              <WipeReveal key={i}>
                 <div style={{
                   fontFamily: F_DISPLAY, fontWeight: 800,
                   fontSize: vSize, lineHeight: 1.12, color: C.cream,
@@ -929,10 +930,10 @@ const CameraBeat: React.FC<any> = ({o, dur}) => {
   const isLand = width > height;
   const Z = ZONE(isLand);
 
-  const snap = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_SNAP})));
+  const snap = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_SNAP, durationInFrames: ENTER_FRAMES})));
   const pulse = 1 + Math.sin(f * 0.22) * 0.01;
   const label = up(o.label || o.text || o.kicker || "");
-  const exitFade = interpolate(f, [Math.max(1, dur - 10), Math.max(2, dur - 2)], [1, 0], clamp);
+  const exitFade = interpolate(f, [Math.max(1, dur - ENTER_FRAMES), dur], [1, 0], clamp);
 
   const padX = isLand ? 120 : 64;
   const topY = Z.top + 20;
@@ -1083,7 +1084,7 @@ export const Overlay: React.FC<any> = ({
     <CameraMotionBlur samples={6} shutterAngle={150}>
       {overlays.map((o: any, i: number) => {
         const from = Math.round(o.t0 * fps);
-        const dur = Math.max(6, Math.round((o.t1 - o.t0) * fps));
+        const dur = Math.max(Math.round(3.8 * fps), Math.round((o.t1 - o.t0) * fps));
         const Comp = isVox && [
           "kinetic_typo", "marker_quote", "stat_counter", "floating_card", "camera_beat",
         ].includes(o.type) ? VoxDataCard : (REG[o.type] || KineticTypo);

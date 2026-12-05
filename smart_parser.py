@@ -10,7 +10,7 @@ PERUBAHAN v2.3 (Smart Context):
 
 import re
 from difflib import SequenceMatcher
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import config as cfg
 
@@ -507,19 +507,23 @@ def sync_overlays_for_plan(
     has_hook: bool = True,
     has_cta: bool = True,
 ) -> List[Dict[str, Any]]:
-    default_dur = {
-        "roto_typo": 3.0 if cfg.IS_LONG else 2.5,
-        "stat_counter": 3.0 if cfg.IS_LONG else 2.5,
-        "kinetic_typo": 2.8 if cfg.IS_LONG else 2.3,
-        "marker_quote": 3.2 if cfg.IS_LONG else 2.6,
-        "floating_card": 3.4 if cfg.IS_LONG else 2.8,
-        "draw_on": 2.8 if cfg.IS_LONG else 2.3,
-        "camera_beat": 2.4 if cfg.IS_LONG else 2.0,
-    }
+    min_duration = 3.8
     gap = cfg.OVERLAY_MIN_GAP if min_gap is None else float(min_gap)
 
     def normalize(word: str) -> str:
         return re.sub(r"[^\w]", "", str(word).lower())
+
+    sentence_ranges: Dict[Any, Tuple[int, int]] = {}
+    sentence_order: List[Any] = []
+    for index, word in enumerate(words):
+        unit = word.get("u")
+        if unit is None:
+            continue
+        if unit not in sentence_ranges:
+            sentence_order.append(unit)
+            sentence_ranges[unit] = (index, index + 1)
+        else:
+            sentence_ranges[unit] = (sentence_ranges[unit][0], index + 1)
 
     scheduled: List[Dict[str, Any]] = []
     for overlay in overlays:
@@ -528,7 +532,7 @@ def sync_overlays_for_plan(
         if not trigger:
             continue
 
-        t0: Optional[float] = None
+        match_index: Optional[int] = None
         for i in range(len(words) - len(trigger) + 1):
             if all(
                 SequenceMatcher(
@@ -539,26 +543,36 @@ def sync_overlays_for_plan(
                 or normalize(words[i + offset].get("n", words[i + offset].get("w", ""))) == token
                 for offset, token in enumerate(trigger)
             ):
-                t0 = float(words[i]["t0"])
+                match_index = i
                 break
-        if t0 is None:
+        if match_index is None:
             continue
-        if has_hook and t0 < 3.2:
+
+        match = words[match_index]
+        unit = match.get("u")
+        next_sentence_start: Optional[float] = None
+        if unit in sentence_ranges:
+            first, stop = sentence_ranges[unit]
+            sentence_start = float(words[first]["t0"])
+            sentence_end = float(words[stop - 1]["t1"])
+            unit_position = sentence_order.index(unit)
+            if unit_position + 1 < len(sentence_order):
+                next_first, _ = sentence_ranges[sentence_order[unit_position + 1]]
+                next_sentence_start = float(words[next_first]["t0"])
+        else:
+            sentence_start = float(match["t0"])
+            sentence_end = float(match.get("t1", sentence_start))
+
+        if has_hook and sentence_start < 3.2:
             continue
-        if has_cta and vo_dur > 8.0 and t0 > vo_dur - 3.2:
+        if has_cta and vo_dur > 8.0 and sentence_start > vo_dur - 3.2:
             continue
 
         item = dict(overlay)
-        item["t0"] = t0
-        item["_sync_dur"] = float(
-            item.get(
-                "dur",
-                default_dur.get(
-                    str(item.get("type") or "").lower(),
-                    default_dur["kinetic_typo"],
-                ),
-            )
-        )
+        item["t0"] = sentence_start
+        item["_sentence_end"] = sentence_end
+        item["_next_sentence_start"] = next_sentence_start
+        item["_sync_dur"] = max(min_duration, sentence_end - sentence_start - 0.2)
         scheduled.append(item)
 
     scheduled.sort(key=lambda item: (item["t0"], not bool(item.get("_fixed"))))
@@ -578,13 +592,29 @@ def sync_overlays_for_plan(
     kept.sort(key=lambda item: (item["t0"], not bool(item.get("_fixed"))))
     result: List[Dict[str, Any]] = []
     for index, item in enumerate(kept):
+        sentence_start = item["t0"]
+        overlay_end = max(sentence_start + min_duration, item["_sentence_end"] - 0.2)
         end_limit = vo_dur
+        if item["_next_sentence_start"] is not None:
+            end_limit = min(end_limit, item["_next_sentence_start"] - 0.15)
         if index + 1 < len(kept):
             end_limit = min(end_limit, kept[index + 1]["t0"] - 0.15)
         if has_cta and vo_dur > 8.0:
             end_limit = min(end_limit, vo_dur - 3.2)
 
-        item["t1"] = max(item["t0"], min(item["t0"] + item.pop("_sync_dur"), end_limit))
+        overlay_end = min(overlay_end, end_limit)
+        has_cta_boundary = has_cta and vo_dur > 8.0 and sentence_start < vo_dur - 3.2
+        has_next_boundary = (
+            item["_next_sentence_start"] is not None
+            or index + 1 < len(kept)
+            or has_cta_boundary
+        )
+        if has_next_boundary and overlay_end < sentence_start + min_duration:
+            continue
+        item["t1"] = overlay_end
+        item.pop("_sentence_end")
+        item.pop("_next_sentence_start")
+        item.pop("_sync_dur")
         for entry in item.get("items", []):
             if "abs" in entry:
                 entry["_t"] = max(0.0, entry["abs"] - item["t0"])
