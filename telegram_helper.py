@@ -152,7 +152,11 @@ def _ringkas_ov(o: dict) -> str:
     return str(o)[:60]
 
 
-def send_approval_card(chat_id: str, state: dict) -> None:
+def send_approval_card(chat_id: str, state: dict, plan_path: Optional[str] = None) -> None:
+    if plan_path:
+        with open(plan_path, encoding="utf-8") as plan_file:
+            state = json.load(plan_file)
+
     folder = html.escape(state.get("folder_name", "-"))
     theme = html.escape(state.get("theme", "bumi"))
     topic = html.escape(state.get("topic", "-"))

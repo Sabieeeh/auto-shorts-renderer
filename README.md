@@ -32,7 +32,8 @@ Buka **Settings -> Secrets and variables -> Actions -> New repository secret**, 
 
 ## 4. Cara Pakai Sehari-hari
 1. Unggah `vo.mp3`, `transkrip.txt`, dan klip `.mp4`/`.jpg` ke folder Google Drive (misalnya `BARU`).
-2. Kirim pesan di Telegram: `/render BARU`
-3. Tunggu ±1–2 menit sampai bot mengirim daftar overlay & B-roll beserta tombol **✅ Setuju & Render Final**.
+2. Kirim pesan di Telegram: `/plan BARU`
+3. Tunggu ±1–2 menit sampai bot mengirim preview rencana dari `plan.json`, termasuk pasangan kalimat-klip dan overlay.
 4. Jika ada yang ingin diubah, balas misalnya `/hapus BARU | 4, 8` atau `/tema BARU | hutan`.
-5. Tekan **✅ Setuju & Render Final** — video final otomatis diunggah ke folder Google Drive yang sama!
+5. Tekan **✅ Setuju & Render Final** atau kirim `/render BARU` — keduanya merender persis rencana tersimpan tanpa menyusun ulang.
+   Gunakan `/auto BARU` untuk menyusun rencana baru lalu langsung merender.

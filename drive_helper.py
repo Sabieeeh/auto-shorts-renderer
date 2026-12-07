@@ -214,7 +214,7 @@ def download_project_assets(service, folder_id: str, local_dir: str, include_med
     downloaded = []
     media_ext = (".mp4", ".mov", ".jpg", ".jpeg", ".png", ".webp")
     audio_ext = (".mp3", ".m4a", ".wav")
-    meta_names = {"clip_labels.json", "auto_plan.json", "plan_state.json"}
+    meta_names = {"clip_labels.json", "auto_plan.json", "plan.json", "plan_state.json"}
     
     for f in files:
         name = f["name"]

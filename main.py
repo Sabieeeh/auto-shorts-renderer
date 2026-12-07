@@ -117,12 +117,18 @@ def main():
     work_dir = "/tmp/work_proj"
     proj_dir = os.path.join(work_dir, "assets")
     os.makedirs(proj_dir, exist_ok=True)
-    state_path = os.path.join(proj_dir, "plan_state.json")
+    plan_path = os.path.join(proj_dir, "plan.json")
+    legacy_state_path = os.path.join(proj_dir, "plan_state.json")
 
     drive = get_drive_service()
     folder = find_folder(drive, folder_name)
     folder_id = folder["id"]
     print(f"[Drive] Folder ditemukan: {folder['name']} ({folder_id})")
+
+    if mode == "render":
+        remote_files = list_folder_files(drive, folder_id)
+        if any(item["name"].lower() == "clipper_state.json" for item in remote_files):
+            mode = "clipper_render"
 
     # Clipper memiliki state, planner, dan renderer sendiri; mode lama tetap di bawah.
     if mode in ("clipper", "clipper_plan", "clipper_edit", "clipper_render"):
@@ -261,9 +267,11 @@ def main():
                 "clip_hints": {}, "usable_names": all_files, "excluded_clips": []
             }
 
-            with open(state_path, "w", encoding="utf-8") as fh:
-                json.dump(state, fh, ensure_ascii=False, indent=2)
-            upload_or_update_file(drive, folder_id, state_path, "plan_state.json", "application/json")
+            for path in (plan_path, legacy_state_path):
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(state, fh, ensure_ascii=False, indent=2)
+            upload_or_update_file(drive, folder_id, plan_path, "plan.json", "application/json")
+            upload_or_update_file(drive, folder_id, legacy_state_path, "plan_state.json", "application/json")
 
             card_text = format_shotlist_card(shotlist, resolution)
             send_message(chat_id, card_text)
@@ -305,12 +313,14 @@ def main():
             upload_or_update_file(drive, folder_id, labels_path, "clip_labels.json", "application/json")
 
         state = _build_state(folder, folder_id, plan, scene_pairs, clip_hints, clips, words, units, vo_dur, plan_mode, theme_override, cfg)
-        with open(state_path, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, ensure_ascii=False, indent=2)
-        upload_or_update_file(drive, folder_id, state_path, "plan_state.json", "application/json")
+        for path in (plan_path, legacy_state_path):
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(state, fh, ensure_ascii=False, indent=2)
+        upload_or_update_file(drive, folder_id, plan_path, "plan.json", "application/json")
+        upload_or_update_file(drive, folder_id, legacy_state_path, "plan_state.json", "application/json")
 
         if mode == "plan":
-            send_approval_card(chat_id, state)
+            send_approval_card(chat_id, state, plan_path=plan_path)
             return
 
         send_message(chat_id, f"🚀 <b>Auto-render:</b> <code>{html.escape(folder_name)}</code> ({plan_mode})...")
@@ -318,8 +328,10 @@ def main():
     # ── CABANG 2: EDIT ─────────────────────────────────────────────────────
     elif mode == "edit":
         download_project_assets(drive, folder_id, proj_dir, include_media=False)
-        assert os.path.exists(state_path), "plan_state.json belum ada."
-        state = json.load(open(state_path, encoding="utf-8"))
+        source_path = plan_path if os.path.exists(plan_path) else legacy_state_path
+        if not os.path.exists(source_path):
+            raise FileNotFoundError("plan.json belum ada; jalankan /plan terlebih dahulu.")
+        state = json.load(open(source_path, encoding="utf-8"))
 
         plan_mode = state.get("plan_mode", "SHORT")
         os.environ["VIDEO_MODE"] = plan_mode
@@ -338,17 +350,20 @@ def main():
             has_cta=bool(state.get("cta_text")),
         )
 
-        with open(state_path, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, ensure_ascii=False, indent=2)
-        upload_or_update_file(drive, folder_id, state_path, "plan_state.json", "application/json")
-        send_approval_card(chat_id, state)
+        for path in (plan_path, legacy_state_path):
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(state, fh, ensure_ascii=False, indent=2)
+        upload_or_update_file(drive, folder_id, plan_path, "plan.json", "application/json")
+        upload_or_update_file(drive, folder_id, legacy_state_path, "plan_state.json", "application/json")
+        send_approval_card(chat_id, state, plan_path=plan_path)
         return
 
     # ── CABANG 3: RENDER ───────────────────────────────────────────────────
     elif mode == "render":
         download_project_assets(drive, folder_id, proj_dir, include_media=True)
-        assert os.path.exists(state_path), "plan_state.json belum ada."
-        state = json.load(open(state_path, encoding="utf-8"))
+        if not os.path.exists(plan_path):
+            raise FileNotFoundError("plan.json belum ada; jalankan /plan untuk menyusun rencana terlebih dahulu.")
+        state = json.load(open(plan_path, encoding="utf-8"))
 
         plan_mode = state.get("plan_mode", "SHORT")
         

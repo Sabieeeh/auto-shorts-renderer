@@ -127,8 +127,9 @@ export default {
           env, chatId,
           "🤖 <b>Bot Auto-Render Video (v2)</b>\n\n" +
           "<b>📥 Perintah utama:</b>\n" +
-          "• <code>/render FOLDER</code> — Susun rencana & kirim preview persetujuan\n" +
-          "• <code>/render FOLDER | catatan</code> — Tambah catatan (koordinat map, gaya, dll)\n" +
+          "• <code>/plan FOLDER</code> — Susun/simpan rencana & kirim preview persetujuan\n" +
+          "• <code>/plan FOLDER | catatan</code> — Tambah catatan saat menyusun rencana\n" +
+          "• <code>/render FOLDER</code> — Render persis dari plan.json tersimpan\n" +
           "• <code>/auto FOLDER</code> — Langsung render final tanpa approval\n\n" +
           "<b>✂️ Mode Kliping (1 Video Mentah):</b>\n" +
           "• <code>/kliping FOLDER</code> — analisis 1 video mentah &amp; kirim preview kliping (alias: <code>/clipper FOLDER</code>)\n" +
@@ -138,7 +139,7 @@ export default {
           "<b>🎬 Mode otomatis:</b>\n" +
           "• VO ≤ 75 dtk → <b>SHORT</b> (1080×1920 vertikal)\n" +
           "• VO &gt; 75 dtk → <b>LONG</b> (1920×1080 horizontal)\n" +
-          "• Override: <code>/render FOLDER | force:long</code> atau <code>force:short</code>\n\n" +
+          "• Override durasi saat membuat rencana: <code>/plan FOLDER | force:long</code> atau <code>force:short</code>\n\n" +
           "<b>✏️ Edit rencana (setelah preview):</b>\n" +
           "• <code>/tema FOLDER | hutan</code> — ganti tema (hutan/laut/api/malam/bumi/vox)\n" +
           "• <code>/hook FOLDER | BARIS 1 | BARIS 2</code> — ganti hook\n" +
@@ -171,7 +172,26 @@ export default {
         return new Response("OK", { status: 200 });
       }
 
-      // ── /render FOLDER [| note]  &  /auto FOLDER [| note] ───────────
+      // ── /plan FOLDER [| note] ──────────────────────────────────────
+      if (text.startsWith("/plan ")) {
+        const rest = text.slice(6).trim();
+        const [folderRaw, noteRaw] = rest.split("|", 2);
+        const folderName = (folderRaw || "").trim();
+        const note = (noteRaw || "").trim();
+        if (!folderName) {
+          await sendTg(env, chatId, "⚠️ Format: <code>/plan NAMA_FOLDER</code>");
+          return new Response("OK", { status: 200 });
+        }
+        await sendTg(env, chatId,
+          `🧭 <b>Menyusun rencana</b> untuk folder <code>${esc(folderName)}</code>...`
+        );
+        await triggerWorkflow(env, {
+          folder_name: folderName, mode: "plan", note, chat_id: chatId,
+        });
+        return new Response("OK", { status: 200 });
+      }
+
+      // ── /render FOLDER (saved plan) & /auto FOLDER (new plan + render) ──
       if (text.startsWith("/render ") || text.startsWith("/auto ")) {
         const isAuto = text.startsWith("/auto ");
         const rest = text.slice(isAuto ? 6 : 8).trim();
@@ -188,17 +208,25 @@ export default {
           return new Response("OK", { status: 200 });
         }
 
+        if (!isAuto && note) {
+          await sendTg(env, chatId,
+            "⚠️ <code>/render</code> hanya merender plan.json tersimpan. " +
+            "Gunakan <code>/plan FOLDER | catatan</code> untuk menyusun ulang rencana."
+          );
+          return new Response("OK", { status: 200 });
+        }
+
         await sendTg(
           env, chatId,
           `📡 <b>Mengirim perintah ke GitHub Actions</b>\n` +
           `Folder: <code>${esc(folderName)}</code>\n` +
-          `Mode: <b>${isAuto ? "auto (langsung render)" : "plan (susun & tunggu approval)"}</b>\n` +
+          `Mode: <b>${isAuto ? "auto (susun rencana baru & render)" : "render dari plan.json tersimpan"}</b>\n` +
           (note ? `Catatan: <i>${esc(note)}</i>\n` : "") +
           `<i>Menunggu respon dari runner...</i>`
         );
         await triggerWorkflow(env, {
           folder_name: folderName,
-          mode: isAuto ? "auto" : "clipper_render",
+          mode: isAuto ? "auto" : "render",
           note,
           chat_id: chatId,
         });
