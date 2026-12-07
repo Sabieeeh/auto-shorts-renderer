@@ -319,8 +319,13 @@ def main():
         upload_or_update_file(drive, folder_id, plan_path, "plan.json", "application/json")
         upload_or_update_file(drive, folder_id, legacy_state_path, "plan_state.json", "application/json")
 
+        send_approval_card(
+            chat_id,
+            state,
+            plan_path=plan_path,
+            include_actions=(mode == "plan"),
+        )
         if mode == "plan":
-            send_approval_card(chat_id, state, plan_path=plan_path)
             return
 
         send_message(chat_id, f"🚀 <b>Auto-render:</b> <code>{html.escape(folder_name)}</code> ({plan_mode})...")

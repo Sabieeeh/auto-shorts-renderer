@@ -152,7 +152,12 @@ def _ringkas_ov(o: dict) -> str:
     return str(o)[:60]
 
 
-def send_approval_card(chat_id: str, state: dict, plan_path: Optional[str] = None) -> None:
+def send_approval_card(
+    chat_id: str,
+    state: dict,
+    plan_path: Optional[str] = None,
+    include_actions: bool = True,
+) -> None:
     if plan_path:
         with open(plan_path, encoding="utf-8") as plan_file:
             state = json.load(plan_file)
@@ -167,6 +172,10 @@ def send_approval_card(chat_id: str, state: dict, plan_path: Optional[str] = Non
 
     plan_mode = state.get("plan_mode", "SHORT")
     if plan_mode not in ("SHORT", "LONG"): plan_mode = "SHORT"
+    action_hint = (
+        "⚡️ <i>Atau langsung tekan tombol di bawah.</i>"
+        if include_actions else "📄 <i>Preview dibuat dari plan.json tersimpan.</i>"
+    )
     
     # ── PERUBAHAN LABEL SUMBER PLAN ──
     plan_source = state.get("plan_source", "auto")
@@ -242,18 +251,20 @@ def send_approval_card(chat_id: str, state: dict, plan_path: Optional[str] = Non
         f"• <code>/cta {folder} | TEKS</code> — ganti CTA\n"
         f"• <code>/hapus {folder} | 2, 4-6</code> — hapus overlay nomor\n"
         f"• <code>/klip {folder} | 1=nama_file.mp4</code> — ganti klip tertentu\n\n"
-        f"⚡️ <i>Atau langsung tekan tombol di bawah.</i>"
+        f"{action_hint}"
     )
 
-    kb = {
-        "inline_keyboard": [
-            [{"text": f"✅ Setuju & Render {state.get('folder_name', '')}", "callback_data": f"approve:{state.get('folder_name', '')}"}],
-            [
-                {"text": "🔄 Susun Ulang", "callback_data": f"replan:{state.get('folder_name', '')}"},
-                {"text": "❌ Batal", "callback_data": f"cancel:{state.get('folder_name', '')}"}
+    kb = None
+    if include_actions:
+        kb = {
+            "inline_keyboard": [
+                [{"text": f"✅ Setuju & Render {state.get('folder_name', '')}", "callback_data": f"approve:{state.get('folder_name', '')}"}],
+                [
+                    {"text": "🔄 Susun Ulang", "callback_data": f"replan:{state.get('folder_name', '')}"},
+                    {"text": "❌ Batal", "callback_data": f"cancel:{state.get('folder_name', '')}"}
+                ]
             ]
-        ]
-    }
+        }
 
     send_message(chat_id, msg, reply_markup=kb)
 

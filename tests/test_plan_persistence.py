@@ -87,6 +87,19 @@ class PlanPersistenceTests(unittest.TestCase):
         self.assertIn("RENCANA / TERSIMPAN", message)
         self.assertNotIn("SALAH", message)
 
+    def test_preview_only_card_has_no_render_actions(self):
+        with patch("telegram_helper.send_message") as send:
+            send_approval_card(
+                "123",
+                {"folder_name": "PROYEK"},
+                include_actions=False,
+            )
+
+        self.assertIsNone(send.call_args.kwargs["reply_markup"])
+        message = send.call_args.args[1]
+        self.assertIn("plan.json tersimpan", message)
+        self.assertNotIn("tekan tombol", message)
+
 
 if __name__ == "__main__":
     unittest.main()
