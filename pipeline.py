@@ -759,16 +759,9 @@ def run_auto_broll(
         client is not None
         and os.environ.get("USE_API", "").strip().lower() in ("1", "true", "yes", "on")
     )
-    numbered_clips = sorted(
-        (clip for clip in clips if smart_parser.numbered_footage_number(clip["name"]) is not None),
-        key=lambda clip: smart_parser.numbered_footage_number(clip["name"]),
-    )
 
     try:
-        if numbered_clips:
-            print("[B-roll] Urutan footage bernomor dikunci; pencocokan Claude dilewati.")
-            res_match = {"pilihan": []}
-        elif use_api and klip_list:
+        if use_api and klip_list:
             # ── PROMPT MATCHING BROLL CLAUDE ──
             match_prompt = f"""Kamu adalah asisten editor dokumenter. Pasangkan SETIAP kalimat narasi dengan 1 klip video/gambar yang PALING MEMBUKTIKAN isi kalimat tersebut.
 
@@ -808,9 +801,7 @@ OUTPUT JSON VALID:
             kal_txt = str(k.get("kalimat") or "").strip()
             preferred = ids.get(proposed.get(int(k["no"]), {}).get("id_klip"))
             available = [c for c in clips if c["name"] not in used_clips] or clips
-            if numbered_clips:
-                best_c = numbered_clips[scene_index % len(numbered_clips)]
-            elif scene_index == 0 and news_clips:
+            if scene_index == 0 and news_clips:
                 best_c = news_clips[0]
             else:
                 best_c = max(
@@ -848,9 +839,6 @@ def apply_edit_command(state: dict, raw_cmd: str) -> dict:
     if not m:
         return state
     cmd, arg = m.group(1).lower(), m.group(2).strip()
-    if "|" in arg:
-        _, arg = arg.split("|", 1)
-        arg = arg.strip()
 
     if cmd == "/hapus":
         nums: set = set()
@@ -876,7 +864,6 @@ def apply_edit_command(state: dict, raw_cmd: str) -> dict:
 
     elif cmd == "/klip":
         items = list(state.get("clip_hints", {}).items())
-        scene_pairs = state.get("scene_pairs", [])
         usable = state.get("usable_names", [])
         for chunk in arg.split(";"):
             chunk = chunk.strip()
@@ -890,16 +877,9 @@ def apply_edit_command(state: dict, raw_cmd: str) -> dict:
                 continue
             if k.isdigit():
                 idx = int(k)
-                if scene_pairs:
-                    if not 1 <= idx <= len(scene_pairs):
-                        continue
-                    scene_pairs[idx - 1]["klip"] = matched_name
-                    if idx <= len(items):
-                        items[idx - 1] = (items[idx - 1][0], matched_name)
-                else:
-                    if not 1 <= idx <= len(items):
-                        continue
-                    items[idx - 1] = (items[idx - 1][0], matched_name)
+                if not items or not 1 <= idx <= len(items):
+                    continue
+                items[idx - 1] = (items[idx - 1][0], matched_name)
             else:
                 items.append((k, matched_name))
         state["clip_hints"] = dict(items)
@@ -951,6 +931,7 @@ def _safe_rm(path: str) -> None:
 
 def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str = REMOTION_DIR) -> str:
     os.makedirs(work_dir, exist_ok=True)
+    studio_style = os.environ.get("STUDIO_STYLE") == "1"
     vo_path = os.path.join(work_dir, "VO_padat.wav")
     audio_cands = sorted(glob.glob(f"{proj_dir}/*.mp3") + glob.glob(f"{proj_dir}/*.m4a") + glob.glob(f"{proj_dir}/*.wav"))
     vo_source = audio_cands[0] if audio_cands else None
@@ -1210,7 +1191,14 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     except ImportError as e:
         raise RuntimeError(f"Gagal import remotion_builder: {e}")
 
-    prepare_remotion_project(remo_dir, is_long=IS_LONG, theme=theme_name)
+    roto_video_path = os.path.join(proj_dir, "roto_fg.webm")
+    has_talking_head = os.path.isfile(roto_video_path)
+    prepare_remotion_project(
+        remo_dir,
+        is_long=IS_LONG,
+        theme=theme_name,
+        roto_video_path=roto_video_path if has_talking_head else None,
+    )
     os.makedirs(f"{remo_dir}/out", exist_ok=True); os.makedirs(f"{remo_dir}/public", exist_ok=True)
 
     _hex = lambda t: "#%02X%02X%02X" % tuple(t)
@@ -1243,6 +1231,13 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
 
     glass_src = None
     blur_p = f"{remo_dir}/public/base_blur.mp4"
+    backdrop_video_file = ""
+    if has_talking_head:
+        backdrop_video_file = "talking_head_backdrop.mp4"
+        shutil.copy2(
+            base_mp4,
+            os.path.join(remo_dir, "public", backdrop_video_file),
+        )
     try:
         bw, bh = (480, 270) if IS_LONG else (270, 480)
         sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4, "-vf", f"scale={bw}:{bh}:flags=area,gblur=sigma=2.2,scale={W}:{H}:flags=bicubic,eq=brightness=-0.04", "-an", "-c:v", "libx264", "-crf", "24", "-preset", "veryfast", "-g", "15", "-pix_fmt", "yuv420p", blur_p])
@@ -1277,8 +1272,27 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
                     o["_rotoDisabled"] = True
                     print(f"[roto] Gagal overlay #{idx_ov + 1}, fallback: {str(e)[:120]}")
 
+    legacy_ovs = ovs
+    studio_overlay_file = None
+    if studio_style:
+        from studio_adapter import build_studio_props, studio_overlay_indices
+
+        studio_props = build_studio_props(
+            ovs, dur, FPS, "long" if IS_LONG else "short"
+        )
+        studio_indices = set(studio_overlay_indices(ovs, dur))
+        legacy_ovs = [
+            overlay for index, overlay in enumerate(ovs) if index not in studio_indices
+        ]
+        with open(f"{remo_dir}/studio_props.json", "w") as fh:
+            json.dump(studio_props, fh, sort_keys=True)
+
     def render_overlay(glass):
-        props = {"overlays": ovs, "fps": FPS, "durationInFrames": n_frames, "images": [], "newsCards": news_cards, "captions": caps, "theme": t_props, "glassSrc": glass, "applyGlobalRig": RIG_ENABLED}
+        props = {"overlays": legacy_ovs, "fps": FPS, "durationInFrames": n_frames, "images": [], "newsCards": news_cards, "captions": caps, "theme": t_props, "glassSrc": glass, "applyGlobalRig": RIG_ENABLED}
+        props["hasTalkingHead"] = has_talking_head
+        if has_talking_head:
+            props["rotoVideoFile"] = "roto_fg.webm"
+            props["backdropVideoFile"] = backdrop_video_file
         with open(f"{remo_dir}/props.json", "w") as fh: json.dump(props, fh, sort_keys=True)
 
         ov_file, codec = f"{remo_dir}/out/overlay.webm", "vp9"
@@ -1291,12 +1305,34 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
             sh(["npx", "remotion", "render", "src/index.ts", "Overlay", ov_file, "--props=props.json", "--codec=prores", "--prores-profile=4444", "--pixel-format=yuva444p10le", "--image-format=png", "--overwrite", f"--concurrency={conc}"], cwd=remo_dir)
         return ov_file, codec
 
+    def render_studio_overlay(codec):
+        studio_file = f"{remo_dir}/out/studio_overlay.webm" if codec == "vp9" else f"{remo_dir}/out/studio_overlay.mov"
+        command = [
+            "npx", "remotion", "render", "src/index-studio.ts", "StudioOverlay",
+            studio_file, "--props=studio_props.json", "--image-format=png",
+            "--overwrite", f"--concurrency={conc}",
+        ]
+        if codec == "vp9":
+            command.extend([
+                "--codec=vp9", "--pixel-format=yuva420p", "--crf=18",
+            ])
+        else:
+            command.extend([
+                "--codec=prores", "--prores-profile=4444",
+                "--pixel-format=yuva444p10le",
+            ])
+        sh(command, cwd=remo_dir)
+        return studio_file
+
     try:
         overlay_file, used_codec = render_overlay(glass_src)
     except Exception as e:
         if glass_src is None: raise
         print(f"[peringatan] Render dgn latar kaca gagal ({str(e)[-300:]}); mengulang tanpa latar kaca...")
         overlay_file, used_codec = render_overlay(None)
+
+    if studio_style:
+        studio_overlay_file = render_studio_overlay(used_codec)
 
     for p in roto_tmp_files: _safe_rm(p)
 
@@ -1321,12 +1357,25 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     out_name = f"{prefix}_{slug}.mp4"
     final_mp4 = os.path.join(work_dir, out_name)
 
-    fc_final = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
-    ov_in = ["-c:v", "libvpx-vp9", "-i", overlay_file] if used_codec == "vp9" else ["-i", overlay_file]
-    sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4] + ov_in + ["-i", mix_wav, "-filter_complex", fc_final, "-map", "[v]", "-map", "2:a", "-frames:v", str(n_frames), "-shortest", "-c:v", "libx264", "-crf", str(FINAL_CRF), "-maxrate", FINAL_MAXRATE, "-bufsize", "20M", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", final_mp4])
+    legacy_overlay_in = ["-c:v", "libvpx-vp9", "-i", overlay_file] if used_codec == "vp9" else ["-i", overlay_file]
+    if studio_overlay_file:
+        studio_overlay_in = ["-c:v", "libvpx-vp9", "-i", studio_overlay_file] if used_codec == "vp9" else ["-i", studio_overlay_file]
+        if has_talking_head:
+            ov_in = legacy_overlay_in + studio_overlay_in
+            fc_final = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto[base];[2:v]format=rgba[studio];[base][studio]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
+        else:
+            ov_in = studio_overlay_in + legacy_overlay_in
+            fc_final = "[1:v]format=rgba[studio];[2:v]format=rgba[ov];[0:v][studio]overlay=0:0:format=auto[base];[base][ov]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
+        audio_input = "3:a"
+    else:
+        ov_in = legacy_overlay_in
+        fc_final = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
+        audio_input = "2:a"
+    sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4] + ov_in + ["-i", mix_wav, "-filter_complex", fc_final, "-map", "[v]", "-map", audio_input, "-frames:v", str(n_frames), "-shortest", "-c:v", "libx264", "-crf", str(FINAL_CRF), "-maxrate", FINAL_MAXRATE, "-bufsize", "20M", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", final_mp4])
 
     try:
         _safe_rm(base_mp4); _safe_rm(blur_p); _safe_rm(mix_wav); _safe_rm(stem_wav); _safe_rm(overlay_file)
+        if studio_overlay_file: _safe_rm(studio_overlay_file)
         _safe_rm(os.path.join(work_dir, "stills")); _safe_rm(os.path.join(work_dir, "frames")); _safe_rm(os.path.join(work_dir, "phone.png"))
     except Exception as e:
         print(f"[cleanup] ringan gagal: {str(e)[:120]}")

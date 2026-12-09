@@ -7,7 +7,7 @@ remotion_builder.py — Generator project Remotion untuk overlay AE-grade (v2.4 
 
 import os
 import shutil
-from typing import Dict
+from typing import Dict, Optional
 
 
 _PACKAGE_JSON = r"""{"name":"overlay","version":"1.0.0","private":true,"dependencies":{"remotion":"4.0.352","@remotion/cli":"4.0.352","react":"18.3.1","react-dom":"18.3.1","@remotion/google-fonts":"4.0.352","@remotion/motion-blur":"4.0.352","@remotion/paths":"4.0.352","@remotion/transitions":"4.0.352"}}"""
@@ -17,6 +17,83 @@ _TSCONFIG_JSON = r"""{"compilerOptions":{"target":"ES2020","module":"ESNext","mo
 _INDEX_TS = r"""import {registerRoot} from "remotion";
 import {Root} from "./Root";
 registerRoot(Root);
+"""
+
+_TALKING_HEAD_ROTO_TSX = r"""import React from "react";
+import {AbsoluteFill, OffthreadVideo, spring, staticFile, useCurrentFrame, useVideoConfig} from "remotion";
+
+type Mode = "hero" | "corner";
+
+export const TalkingHeadRoto: React.FC<{
+  rotoVideoFile: string;
+  mode: Mode;
+  fromMode?: Mode;
+  startFrom?: number;
+}> = ({rotoVideoFile, mode, fromMode = mode, startFrom = 0}) => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const progress = spring({
+    frame,
+    fps,
+    config: {damping: 16, stiffness: 110, mass: 0.8},
+  });
+  const fromScale = fromMode === "hero" ? 0.92 : 0.58;
+  const toScale = mode === "hero" ? 0.92 : 0.58;
+  const fromX = fromMode === "hero" ? 0 : 230;
+  const toX = mode === "hero" ? 0 : 230;
+  const scale = fromScale + (toScale - fromScale) * progress;
+  const translateX = fromX + (toX - fromX) * progress;
+
+  return (
+    <AbsoluteFill style={{pointerEvents: "none", overflow: "hidden"}}>
+      <OffthreadVideo
+        src={staticFile(rotoVideoFile)}
+        startFrom={startFrom + frame}
+        muted
+        transparent
+        style={{
+          position: "absolute", inset: 0, width: "100%", height: "100%",
+          objectFit: "contain", objectPosition: "center bottom",
+          transform: `translateX(${translateX}px) scale(${scale})`,
+          transformOrigin: "center bottom",
+          filter: "drop-shadow(0px 14px 28px rgba(0, 0, 0, 0.55))",
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+"""
+
+_ANIMATED_BACKDROP_TSX = r"""import React from "react";
+import {AbsoluteFill, OffthreadVideo, interpolate, staticFile, useCurrentFrame} from "remotion";
+
+export const AnimatedBackdrop: React.FC<{
+  src: string;
+  durationInFrames: number;
+  blurredRanges: [number, number][];
+}> = ({src, durationInFrames, blurredRanges}) => {
+  const frame = useCurrentFrame();
+  const scale = interpolate(frame, [0, Math.max(1, durationInFrames - 1)], [1, 1.06], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const blurred = blurredRanges.some(([from, to]) => frame >= from && frame < to);
+
+  return (
+    <AbsoluteFill style={{overflow: "hidden", pointerEvents: "none"}}>
+      <OffthreadVideo
+        src={staticFile(src)}
+        startFrom={frame}
+        muted
+        style={{
+          width: "100%", height: "100%", objectFit: "cover",
+          transform: `scale(${scale})`,
+          filter: blurred ? "blur(14px) brightness(0.62)" : undefined,
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
 """
 
 
@@ -45,6 +122,9 @@ export const Root: React.FC = () => {{
           glassSrc: null,
           durationInFrames: 300,
           applyGlobalRig: true,
+          hasTalkingHead: false,
+          rotoVideoFile: "",
+          backdropVideoFile: "",
         }}}}
         calculateMetadata={{({{props}}: any) => ({{
           durationInFrames: props.durationInFrames,
@@ -142,6 +222,8 @@ import {CameraMotionBlur} from "@remotion/motion-blur";
 import {evolvePath} from "@remotion/paths";
 import {loadFont as loadMontserrat} from "@remotion/google-fonts/Montserrat";
 import {loadFont as loadOswald} from "@remotion/google-fonts/Oswald";
+import {AnimatedBackdrop} from "./AnimatedBackdrop";
+import {TalkingHeadRoto} from "./TalkingHeadRoto";
 
 const mont: any = loadMontserrat("normal", {weights: ["600", "700", "800"], subsets: ["latin"]});
 const osw: any = loadOswald("normal", {weights: ["700"], subsets: ["latin"]});
@@ -986,7 +1068,7 @@ const CameraBeat: React.FC<any> = ({o, dur}) => {
   );
 };
 
-const Caps: React.FC<any> = ({cue, dur, fps}) => {
+const Caps: React.FC<any> = ({cue, dur, fps, talkingHeadMode = null}) => {
   const C = useC();
   const f = useCurrentFrame();
   const {width, height} = useVideoConfig();
@@ -998,7 +1080,15 @@ const Caps: React.FC<any> = ({cue, dur, fps}) => {
   const lh = Math.round(fs * 1.3);
   return (
     <AbsoluteFill style={{fontFamily: F_DISPLAY, opacity: out * inn}}>
-      <div style={{position: "absolute", left: "8%", width: "84%", bottom: height - ZONE(isLand).sub, display: "flex", justifyContent: "center"}}>
+      <div style={{
+        position: "absolute",
+        left: talkingHeadMode === "corner" ? "6%" : "8%",
+        width: talkingHeadMode === "corner" ? "56%" : "84%",
+        bottom: talkingHeadMode === "corner"
+          ? Math.round(height * 0.32)
+          : talkingHeadMode === "hero" ? Math.round(height * 0.56) : height - ZONE(isLand).sub,
+        display: "flex", justifyContent: "center",
+      }}>
         <div style={{
           maxWidth: "100%", boxSizing: "border-box",
           display: "flex", flexDirection: "column", alignItems: "center", gap: 4, textAlign: "center",
@@ -1055,6 +1145,40 @@ const REG: any = {
 
 const HEAVY_TYPES = ["kinetic_typo", "marker_quote", "roto_typo", "floating_card"];
 
+const getTalkingHeadRanges = (overlays: any[], durationInFrames: number, fps: number) => {
+  const heroRanges: [number, number][] = [];
+  const cardRanges: [number, number][] = [];
+  const boundaries = new Set<number>([0, durationInFrames]);
+
+  overlays.forEach((overlay) => {
+    const from = Math.max(0, Math.min(durationInFrames, Math.round(overlay.t0 * fps)));
+    const to = Math.max(from, Math.min(durationInFrames, Math.round(overlay.t1 * fps)));
+    if (to <= from) return;
+    boundaries.add(from);
+    boundaries.add(to);
+    if (overlay._fixed || overlay._is_cta || overlay.type === "roto_typo") {
+      heroRanges.push([from, to]);
+    }
+    if (overlay.type === "floating_card") cardRanges.push([from, to]);
+  });
+
+  const sorted = Array.from(boundaries).sort((a, b) => a - b);
+  const ranges: {from: number; to: number; mode: "hero" | "corner"; blurred: boolean}[] = [];
+  for (let index = 0; index < sorted.length - 1; index++) {
+    const from = sorted[index];
+    const to = sorted[index + 1];
+    const mode = heroRanges.some(([start, end]) => from < end && to > start) ? "hero" : "corner";
+    const blurred = mode === "hero" || cardRanges.some(([start, end]) => from < end && to > start);
+    const previous = ranges[ranges.length - 1];
+    if (previous && previous.to === from && previous.mode === mode && previous.blurred === blurred) {
+      previous.to = to;
+    } else {
+      ranges.push({from, to, mode, blurred});
+    }
+  }
+  return ranges;
+};
+
 export const Overlay: React.FC<any> = ({
   overlays = [],
   fps = 30,
@@ -1064,11 +1188,19 @@ export const Overlay: React.FC<any> = ({
   theme = null,
   glassSrc = null,
   applyGlobalRig = true,
+  hasTalkingHead = false,
+  rotoVideoFile = "",
+  backdropVideoFile = "",
+  durationInFrames = 300,
 }) => {
   const C = useMemo(() => ({...DEFAULT_C, ...(theme && theme.hex ? theme.hex : {})}), [theme]);
   const vars: any = theme && theme.vars ? theme.vars : {};
   const cfg = useMemo(() => ({glass: glassSrc}), [glassSrc]);
   const isVox = theme && theme.name === "vox";
+  const talkingHeadRanges = useMemo(
+    () => getTalkingHeadRanges(overlays, durationInFrames, fps),
+    [overlays, durationInFrames, fps],
+  );
 
   const heavyRanges = overlays
     .filter((o: any) => HEAVY_TYPES.includes(o.type))
@@ -1101,6 +1233,15 @@ export const Overlay: React.FC<any> = ({
     <ThemeCtx.Provider value={C}>
       <CfgCtx.Provider value={cfg}>
         <AbsoluteFill style={vars}>
+          {hasTalkingHead && backdropVideoFile ? (
+            <AnimatedBackdrop
+              src={backdropVideoFile}
+              durationInFrames={durationInFrames}
+              blurredRanges={talkingHeadRanges
+                .filter((range) => range.blurred)
+                .map((range): [number, number] => [range.from, range.to])}
+            />
+          ) : null}
           {isVox ? <VoxPaperCanvas /> : null}
           {isVox ? newsCards.map((card: any, i: number) => (
             <Sequence key={"vox-news-" + i} from={Math.round(card.t0 * fps)} durationInFrames={Math.max(1, Math.round(card.dur * fps))}>
@@ -1112,12 +1253,31 @@ export const Overlay: React.FC<any> = ({
           ) : (
             overlayLayer
           )}
+          {hasTalkingHead ? talkingHeadRanges.map((range, index) => {
+            const previousMode = index > 0 ? talkingHeadRanges[index - 1].mode : range.mode;
+            return (
+              <Sequence key={"talking-head-" + index} from={range.from} durationInFrames={range.to - range.from}>
+                <TalkingHeadRoto
+                  rotoVideoFile={rotoVideoFile}
+                  mode={range.mode}
+                  fromMode={previousMode}
+                  startFrom={range.from}
+                />
+              </Sequence>
+            );
+          }) : null}
           {visibleCaptions.map((c: any, i: number) => {
             const from = Math.round(c.s * fps);
             const dur = Math.max(4, Math.round((c.e - c.s) * fps));
+            const cueRange = talkingHeadRanges.find((range) => from >= range.from && from < range.to);
             return (
               <Sequence key={"c" + i} from={from} durationInFrames={dur}>
-                <Caps cue={c} dur={dur} fps={fps} />
+                <Caps
+                  cue={c}
+                  dur={dur}
+                  fps={fps}
+                  talkingHeadMode={hasTalkingHead && cueRange ? cueRange.mode : null}
+                />
               </Sequence>
             );
           })}
@@ -1133,6 +1293,7 @@ def prepare_remotion_project(
     remo_dir: str = "/tmp/remotion_overlay",
     is_long: bool = False,
     theme: str = "",
+    roto_video_path: Optional[str] = None,
 ) -> None:
     out_w = 1920 if is_long else 1080
     out_h = 1080 if is_long else 1920
@@ -1143,6 +1304,8 @@ def prepare_remotion_project(
         "src/index.ts": _INDEX_TS,
         "src/Root.tsx": _build_root_tsx(out_w, out_h),
         "src/Overlay.tsx": _OVERLAY_TSX,
+        "src/AnimatedBackdrop.tsx": _ANIMATED_BACKDROP_TSX,
+        "src/TalkingHeadRoto.tsx": _TALKING_HEAD_ROTO_TSX,
         "src/ClipperOverlay.tsx": _CLIPPER_OVERLAY_TSX,
     }
 
@@ -1163,6 +1326,12 @@ def prepare_remotion_project(
             source_sfx,
             os.path.join(remo_dir, "public", "sfx"),
             dirs_exist_ok=True,
+        )
+
+    if roto_video_path and os.path.isfile(roto_video_path):
+        shutil.copy2(
+            roto_video_path,
+            os.path.join(remo_dir, "public", "roto_fg.webm"),
         )
 
     mode_label = "LONG 1920x1080" if is_long else "SHORT 1080x1920"
