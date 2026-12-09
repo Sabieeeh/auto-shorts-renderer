@@ -147,6 +147,8 @@ def find_folder(service, folder_name: str) -> dict:
             .list(
                 q=q,
                 spaces="drive",
+                supportsAllDrives=True,
+                includeItemsFromAllDrives=True,
                 fields="files(id, name, modifiedTime, webViewLink)",
                 orderBy="modifiedTime desc",
                 pageSize=5,
@@ -177,6 +179,8 @@ def list_folder_files(service, folder_id: str) -> list:
                 .list(
                     q=q,
                     spaces="drive",
+                    supportsAllDrives=True,
+                    includeItemsFromAllDrives=True,
                     fields="nextPageToken, files(id, name, mimeType, size, modifiedTime, webViewLink)",
                     pageSize=100,
                     pageToken=_tok,
@@ -192,19 +196,33 @@ def list_folder_files(service, folder_id: str) -> list:
     return sorted(items, key=lambda x: x["name"].lower())
 
 
-def download_file(service, file_id: str, dest_path: str):
+def download_file(service, file_id: str, dest_path: str, expected_size=None):
     """Unduh satu file dari Google Drive ke disk lokal."""
-    os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+    os.makedirs(os.path.dirname(dest_path) or ".", exist_ok=True)
+    temp_path = f"{dest_path}.part"
 
     def _op(svc):
-        request = svc.files().get_media(fileId=file_id)
-        with io.FileIO(dest_path, "wb") as fh:
+        request = svc.files().get_media(fileId=file_id, supportsAllDrives=True)
+        with io.FileIO(temp_path, "wb") as fh:
             downloader = MediaIoBaseDownload(fh, request, chunksize=DOWNLOAD_CHUNK)
             done = False
             while not done:
                 _, done = downloader.next_chunk(num_retries=INNER_RETRIES)
+        actual_size = os.path.getsize(temp_path)
+        if actual_size == 0:
+            raise ValueError(f"Unduhan {os.path.basename(dest_path)} kosong.")
+        if expected_size is not None and actual_size != int(expected_size):
+            raise ValueError(
+                f"Ukuran unduhan {os.path.basename(dest_path)} tidak cocok "
+                f"({actual_size} != {expected_size} byte)."
+            )
 
-    _call_with_retry(f"unduh {os.path.basename(dest_path)}", service, _op)
+    try:
+        _call_with_retry(f"unduh {os.path.basename(dest_path)}", service, _op)
+        os.replace(temp_path, dest_path)
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 def download_project_assets(service, folder_id: str, local_dir: str, include_media: bool = True) -> dict:
@@ -234,7 +252,10 @@ def download_project_assets(service, folder_id: str, local_dir: str, include_med
         if is_meta or is_audio or is_shotlist or (include_media and is_media):
             dest = os.path.join(local_dir, name)
             print(f"[Drive] Mengunduh {name} ...")
-            download_file(service, f["id"], dest)
+            if f.get("size") is None:
+                download_file(service, f["id"], dest)
+            else:
+                download_file(service, f["id"], dest, expected_size=f["size"])
             downloaded.append(name)
             
     return {"all_remote": files, "downloaded": downloaded}

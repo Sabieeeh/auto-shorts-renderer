@@ -104,6 +104,33 @@ def _build_state(folder, folder_id, plan, scene_pairs, clip_hints, clips, words,
     }
 
 
+def _load_downloaded_plan_state(proj_dir: str, downloaded_names: list) -> dict:
+    downloaded = {os.path.basename(name).lower(): os.path.basename(name) for name in downloaded_names}
+    candidates = [downloaded[name] for name in ("plan.json", "plan_state.json") if name in downloaded]
+    if not candidates:
+        raise FileNotFoundError(
+            "Drive tidak mengunduh plan.json atau plan_state.json; jalankan /plan terlebih dahulu."
+        )
+
+    errors = []
+    for name in candidates:
+        path = os.path.join(proj_dir, name)
+        try:
+            if os.path.getsize(path) == 0:
+                raise ValueError("file kosong")
+            with open(path, encoding="utf-8") as state_file:
+                state = json.load(state_file)
+            if not isinstance(state, dict):
+                raise ValueError("isi plan bukan objek JSON")
+            if name.lower() == "plan_state.json":
+                print("[plan] plan.json tidak valid; memakai plan_state.json.")
+            return state
+        except (OSError, UnicodeError, ValueError) as error:
+            errors.append(f"{name}: {type(error).__name__}: {error}")
+
+    raise ValueError("Tidak ada plan yang valid setelah diunduh: " + "; ".join(errors))
+
+
 def main():
     inputs = _read_inputs()
     folder_name = inputs["folder_name"]
@@ -332,11 +359,8 @@ def main():
 
     # ── CABANG 2: EDIT ─────────────────────────────────────────────────────
     elif mode == "edit":
-        download_project_assets(drive, folder_id, proj_dir, include_media=False)
-        source_path = plan_path if os.path.exists(plan_path) else legacy_state_path
-        if not os.path.exists(source_path):
-            raise FileNotFoundError("plan.json belum ada; jalankan /plan terlebih dahulu.")
-        state = json.load(open(source_path, encoding="utf-8"))
+        assets = download_project_assets(drive, folder_id, proj_dir, include_media=False)
+        state = _load_downloaded_plan_state(proj_dir, assets["downloaded"])
 
         plan_mode = state.get("plan_mode", "SHORT")
         os.environ["VIDEO_MODE"] = plan_mode
@@ -365,10 +389,8 @@ def main():
 
     # ── CABANG 3: RENDER ───────────────────────────────────────────────────
     elif mode == "render":
-        download_project_assets(drive, folder_id, proj_dir, include_media=True)
-        if not os.path.exists(plan_path):
-            raise FileNotFoundError("plan.json belum ada; jalankan /plan untuk menyusun rencana terlebih dahulu.")
-        state = json.load(open(plan_path, encoding="utf-8"))
+        assets = download_project_assets(drive, folder_id, proj_dir, include_media=True)
+        state = _load_downloaded_plan_state(proj_dir, assets["downloaded"])
 
         plan_mode = state.get("plan_mode", "SHORT")
         

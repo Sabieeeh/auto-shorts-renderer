@@ -118,6 +118,58 @@ class ProjectVoTimingTests(unittest.TestCase):
             None, "roto-id", os.path.join(proj_dir, "roto_fg.webm")
         )
 
+    def test_project_download_includes_render_media_and_both_plan_files(self):
+        names = ["09_akhir.mp4", "plan.json", "plan_state.json", "roto_fg.webm"]
+        items = [{"name": name, "id": name} for name in names]
+        drive_module = _load_download_project_assets()
+        with tempfile.TemporaryDirectory() as proj_dir:
+            with patch.object(drive_module, "list_folder_files", return_value=items), patch.object(
+                drive_module, "download_file"
+            ) as download:
+                result = drive_module.download_project_assets(
+                    service=None, folder_id="folder-id", local_dir=proj_dir,
+                    include_media=True,
+                )
+
+        self.assertEqual(result["downloaded"], names)
+        self.assertEqual(download.call_count, len(names))
+
+    def test_download_file_replaces_destination_only_after_complete_download(self):
+        drive_module = _load_download_project_assets()
+
+        class FakeFiles:
+            def get_media(self, **kwargs):
+                self.kwargs = kwargs
+                return object()
+
+        class FakeService:
+            def __init__(self):
+                self.file_api = FakeFiles()
+
+            def files(self):
+                return self.file_api
+
+        class FakeDownloader:
+            def __init__(self, file_handle, _request, chunksize):
+                self.file_handle = file_handle
+
+            def next_chunk(self, num_retries):
+                self.file_handle.write(b"payload")
+                return None, True
+
+        service = FakeService()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dest_path = os.path.join(temp_dir, "roto_fg.webm")
+            with open(dest_path, "wb") as existing:
+                existing.write(b"old")
+            with patch.object(drive_module, "MediaIoBaseDownload", FakeDownloader):
+                drive_module.download_file(service, "roto-id", dest_path, expected_size=7)
+
+            with open(dest_path, "rb") as downloaded:
+                self.assertEqual(downloaded.read(), b"payload")
+
+        self.assertTrue(service.file_api.kwargs["supportsAllDrives"])
+
 
 if __name__ == "__main__":
     unittest.main()

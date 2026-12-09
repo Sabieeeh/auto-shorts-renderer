@@ -1,6 +1,9 @@
 import json
+import importlib
 import os
+import sys
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
 
@@ -9,7 +12,47 @@ import smart_parser
 from telegram_helper import send_approval_card
 
 
+def _load_plan_state_reader():
+    drive_stub = types.ModuleType("drive_helper")
+    for name in (
+        "get_drive_service", "find_folder", "download_project_assets",
+        "download_file", "list_folder_files", "upload_or_update_file",
+    ):
+        setattr(drive_stub, name, lambda *args, **kwargs: None)
+
+    previous_main = sys.modules.pop("main", None)
+    try:
+        with patch.dict(sys.modules, {"drive_helper": drive_stub}):
+            module = importlib.import_module("main")
+            return module._load_downloaded_plan_state
+    finally:
+        sys.modules.pop("main", None)
+        if previous_main is not None:
+            sys.modules["main"] = previous_main
+
+
 class PlanPersistenceTests(unittest.TestCase):
+    def test_render_state_falls_back_when_downloaded_plan_is_empty(self):
+        load_plan_state = _load_plan_state_reader()
+        with tempfile.TemporaryDirectory() as proj_dir:
+            with open(os.path.join(proj_dir, "plan.json"), "w", encoding="utf-8"):
+                pass
+            with open(os.path.join(proj_dir, "plan_state.json"), "w", encoding="utf-8") as file:
+                json.dump({"plan_mode": "LONG"}, file)
+
+            state = load_plan_state(proj_dir, ["plan.json", "plan_state.json"])
+
+        self.assertEqual(state["plan_mode"], "LONG")
+
+    def test_render_state_does_not_use_plan_file_not_downloaded_this_run(self):
+        load_plan_state = _load_plan_state_reader()
+        with tempfile.TemporaryDirectory() as proj_dir:
+            with open(os.path.join(proj_dir, "plan.json"), "w", encoding="utf-8") as file:
+                json.dump({"plan_mode": "SHORT"}, file)
+
+            with self.assertRaises(FileNotFoundError):
+                load_plan_state(proj_dir, [])
+
     def test_numbered_footage_is_sorted_and_bypasses_claude_matching(self):
         with tempfile.TemporaryDirectory() as proj_dir:
             names = ["02_rumah.mp4", "09_akhir.mp4", "01_hutan.mp4"]
