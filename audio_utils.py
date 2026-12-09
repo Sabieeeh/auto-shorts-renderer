@@ -271,6 +271,26 @@ def tighten_vo(
     return out
 
 
+def prepare_vo(
+    src: Optional[str],
+    work_dir: str,
+    project_dir: str,
+    cached_path: Optional[str] = None,
+) -> str:
+    """Use the untouched source VO for roto projects; otherwise preserve legacy trimming."""
+    if os.path.isfile(os.path.join(project_dir, "roto_fg.webm")):
+        if not src:
+            raise FileNotFoundError("VO sumber dibutuhkan saat roto_fg.webm tersedia")
+        print("[audio] roto_fg.webm ditemukan; VO sumber dipakai tanpa pemotongan jeda")
+        return src
+
+    if cached_path and os.path.isfile(cached_path):
+        return cached_path
+    if not src:
+        raise FileNotFoundError(f"File audio VO tidak ditemukan di {project_dir}")
+    return tighten_vo(src, work_dir)
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # 4. MEASURE LUFS (LOUDNESS)
 # ═══════════════════════════════════════════════════════════════════════════

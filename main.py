@@ -8,7 +8,7 @@ import glob
 import html
 
 # Modul yang TIDAK bergantung pada VIDEO_MODE
-from audio_utils import probe, tighten_vo, align_whisper
+from audio_utils import probe, prepare_vo, align_whisper
 from drive_helper import (
     get_drive_service,
     find_folder,
@@ -203,7 +203,7 @@ def main():
         if shotlist_files:
             vo_padat = audio_files[0]  # JANGAN POTONG JEDA untuk Dokumenter
         else:
-            vo_padat = tighten_vo(audio_files[0], work_dir)
+            vo_padat = prepare_vo(audio_files[0], work_dir, proj_dir)
             
         vo_dur = probe(vo_padat)["dur"]
         force = _resolve_force_mode(project_note)

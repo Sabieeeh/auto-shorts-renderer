@@ -32,6 +32,7 @@ from audio_utils import (
     _concat_quote,
     probe,
     tighten_vo,
+    prepare_vo,
     measure,
     align_whisper,
     load_sfx_segment,
@@ -951,10 +952,9 @@ def _safe_rm(path: str) -> None:
 def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str = REMOTION_DIR) -> str:
     os.makedirs(work_dir, exist_ok=True)
     vo_path = os.path.join(work_dir, "VO_padat.wav")
-    if not os.path.exists(vo_path):
-        audio_cands = sorted(glob.glob(f"{proj_dir}/*.mp3") + glob.glob(f"{proj_dir}/*.m4a") + glob.glob(f"{proj_dir}/*.wav"))
-        assert audio_cands, f"File audio VO tidak ditemukan di {proj_dir}"
-        vo_path = tighten_vo(audio_cands[0], work_dir)
+    audio_cands = sorted(glob.glob(f"{proj_dir}/*.mp3") + glob.glob(f"{proj_dir}/*.m4a") + glob.glob(f"{proj_dir}/*.wav"))
+    vo_source = audio_cands[0] if audio_cands else None
+    vo_path = prepare_vo(vo_source, work_dir, proj_dir, cached_path=vo_path)
 
     vo_info = probe(vo_path)
     dur = vo_info["dur"]
@@ -1336,7 +1336,7 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
 
 
 __all__ = [
-    "sh", "_concat_quote", "probe", "tighten_vo", "measure", "align_whisper",
+    "sh", "_concat_quote", "probe", "tighten_vo", "prepare_vo", "measure", "align_whisper",
     "DEFAULT_STYLE_NOTE", "THEMES", "ALLOWED_OVERLAY_TYPES",
     "run_auto_director", "scan_local_clips", "run_auto_broll",
     "apply_edit_command", "render_final_video",

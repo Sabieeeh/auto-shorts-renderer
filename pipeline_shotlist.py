@@ -17,11 +17,10 @@ import pipeline  # Import modul lama untuk memakai fungsi helper-nya
 
 def render_final_video_shotlist(state: dict, proj_dir: str, work_dir: str, remo_dir: str = cfg.REMOTION_DIR) -> str:
     vo_path = os.path.join(work_dir, "VO_padat.wav")
-    if not os.path.exists(vo_path):
-        from audio_utils import tighten_vo
-        audio_cands = sorted(glob.glob(f"{proj_dir}/*.mp3") + glob.glob(f"{proj_dir}/*.m4a") + glob.glob(f"{proj_dir}/*.wav"))
-        assert audio_cands, f"File audio VO tidak ditemukan di {proj_dir}"
-        vo_path = tighten_vo(audio_cands[0], work_dir)
+    from audio_utils import prepare_vo
+    audio_cands = sorted(glob.glob(f"{proj_dir}/*.mp3") + glob.glob(f"{proj_dir}/*.m4a") + glob.glob(f"{proj_dir}/*.wav"))
+    vo_source = audio_cands[0] if audio_cands else None
+    vo_path = prepare_vo(vo_source, work_dir, proj_dir, cached_path=vo_path)
         
     dur = probe(vo_path)["dur"]
     n_frames = round(dur * cfg.FPS)

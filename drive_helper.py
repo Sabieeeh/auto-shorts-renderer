@@ -212,7 +212,7 @@ def download_project_assets(service, folder_id: str, local_dir: str, include_med
     os.makedirs(local_dir, exist_ok=True)
     files = list_folder_files(service, folder_id)
     downloaded = []
-    media_ext = (".mp4", ".mov", ".jpg", ".jpeg", ".png", ".webp")
+    media_ext = (".mp4", ".mov", ".webm", ".jpg", ".jpeg", ".png", ".webp")
     audio_ext = (".mp3", ".m4a", ".wav")
     meta_names = {"clip_labels.json", "auto_plan.json", "plan.json", "plan_state.json"}
     
