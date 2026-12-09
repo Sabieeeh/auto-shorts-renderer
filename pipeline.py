@@ -759,9 +759,16 @@ def run_auto_broll(
         client is not None
         and os.environ.get("USE_API", "").strip().lower() in ("1", "true", "yes", "on")
     )
+    numbered_clips = sorted(
+        (clip for clip in clips if smart_parser.numbered_footage_number(clip["name"]) is not None),
+        key=lambda clip: smart_parser.numbered_footage_number(clip["name"]),
+    )
 
     try:
-        if use_api and klip_list:
+        if numbered_clips:
+            print("[B-roll] Urutan footage bernomor dikunci; pencocokan Claude dilewati.")
+            res_match = {"pilihan": []}
+        elif use_api and klip_list:
             # ── PROMPT MATCHING BROLL CLAUDE ──
             match_prompt = f"""Kamu adalah asisten editor dokumenter. Pasangkan SETIAP kalimat narasi dengan 1 klip video/gambar yang PALING MEMBUKTIKAN isi kalimat tersebut.
 
@@ -801,7 +808,9 @@ OUTPUT JSON VALID:
             kal_txt = str(k.get("kalimat") or "").strip()
             preferred = ids.get(proposed.get(int(k["no"]), {}).get("id_klip"))
             available = [c for c in clips if c["name"] not in used_clips] or clips
-            if scene_index == 0 and news_clips:
+            if numbered_clips:
+                best_c = numbered_clips[scene_index % len(numbered_clips)]
+            elif scene_index == 0 and news_clips:
                 best_c = news_clips[0]
             else:
                 best_c = max(
@@ -839,6 +848,9 @@ def apply_edit_command(state: dict, raw_cmd: str) -> dict:
     if not m:
         return state
     cmd, arg = m.group(1).lower(), m.group(2).strip()
+    if "|" in arg:
+        _, arg = arg.split("|", 1)
+        arg = arg.strip()
 
     if cmd == "/hapus":
         nums: set = set()
@@ -864,6 +876,7 @@ def apply_edit_command(state: dict, raw_cmd: str) -> dict:
 
     elif cmd == "/klip":
         items = list(state.get("clip_hints", {}).items())
+        scene_pairs = state.get("scene_pairs", [])
         usable = state.get("usable_names", [])
         for chunk in arg.split(";"):
             chunk = chunk.strip()
@@ -877,9 +890,16 @@ def apply_edit_command(state: dict, raw_cmd: str) -> dict:
                 continue
             if k.isdigit():
                 idx = int(k)
-                if not items or not 1 <= idx <= len(items):
-                    continue
-                items[idx - 1] = (items[idx - 1][0], matched_name)
+                if scene_pairs:
+                    if not 1 <= idx <= len(scene_pairs):
+                        continue
+                    scene_pairs[idx - 1]["klip"] = matched_name
+                    if idx <= len(items):
+                        items[idx - 1] = (items[idx - 1][0], matched_name)
+                else:
+                    if not 1 <= idx <= len(items):
+                        continue
+                    items[idx - 1] = (items[idx - 1][0], matched_name)
             else:
                 items.append((k, matched_name))
         state["clip_hints"] = dict(items)
