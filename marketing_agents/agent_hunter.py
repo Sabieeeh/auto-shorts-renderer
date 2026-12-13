@@ -24,7 +24,6 @@ Kembalikan output HANYA berupa objek JSON valid (tanpa teks pembuka, penutup, at
     response = client.messages.create(
         model="claude-haiku-4-5-20251001",
         max_tokens=1024,
-        temperature=0.7,
         messages=[{"role": "user", "content": prompt}],
     )
     
