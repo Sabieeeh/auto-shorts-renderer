@@ -38,7 +38,6 @@ Kembalikan output HANYA berupa objek JSON valid (tanpa teks pembuka, penutup, at
     response = client.messages.create(
         model="claude-sonnet-4-5-20250929",
         max_tokens=1500,
-        temperature=0.6,
         messages=[{"role": "user", "content": prompt}],
     )
     
