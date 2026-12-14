@@ -1207,6 +1207,7 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
         return out_p
 
     workers = max(1, min(4, os.cpu_count() or 2))
+    n_sh = len(shots)
     print(f"Memotong {n_sh} shot B-roll ({workers} paralel)...")
     with ThreadPoolExecutor(max_workers=workers) as ex:
         futs = [ex.submit(render_shot, s) for s in shots]
