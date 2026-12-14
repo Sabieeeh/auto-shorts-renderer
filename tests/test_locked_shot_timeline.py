@@ -81,10 +81,18 @@ class LockedShotTimelineTests(unittest.TestCase):
             "[MAP: Desa Kanekes] Desa Kanekes menjadi pusat adat Baduy "
             "yang dikenal luas di wilayah tersebut."
         )
+        self.assertIn("MAP", parsed["tags_found"])
+        map_tag = next(
+            overlay for overlay in parsed["overlays"] if overlay["_tag_type"] == "MAP"
+        )
+        self.assertEqual(map_tag["type"], "camera_beat")
+        self.assertEqual(map_tag["label"], "DESA KANEKES")
+
         plan = smart_parser.merge_with_tags(
             {"scenes": [], "overlays": []},
             parsed,
         )
+        self.assertIn("MAP", plan["markup_tags_found"])
         tokens = (
             "Desa Kanekes menjadi pusat adat Baduy yang dikenal luas di "
             "wilayah tersebut."
