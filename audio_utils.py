@@ -379,15 +379,25 @@ def align_whisper(
           - units     : list [start_idx, end_idx] per kalimat
           - unit_texts: list[str] kalimat asli (untuk dipakai planner)
     """
-    unit_texts = [u for u in re.split(r"(?<=[.,!?;:…])\s+", clean_text) if u.strip()]
+    # Kalimat ("s") = dipisah . ! ? ; … atau baris baru (TIDAK di koma).
+    # Unit ("u") = kalimat yang dipecah lagi di koma/titik dua (untuk caption).
+    sentence_texts = [
+        s for s in re.split(r"(?<=[.!?;…])\s+|[\r\n]+", clean_text) if s and s.strip()
+    ]
+    unit_texts: List[str] = []
 
     words: List[dict] = []
     units: List[List[int]] = []
-    for ui, u in enumerate(unit_texts):
-        a = len(words)
-        for w in u.split():
-            words.append({"w": w, "n": _norm(w), "syl": _syl(w), "u": ui})
-        units.append([a, len(words)])
+    for si, sentence in enumerate(sentence_texts):
+        for u in re.split(r"(?<=[,:])\s+", sentence):
+            if not u.strip():
+                continue
+            ui = len(unit_texts)
+            unit_texts.append(u)
+            a = len(words)
+            for w in u.split():
+                words.append({"w": w, "n": _norm(w), "syl": _syl(w), "u": ui, "s": si})
+            units.append([a, len(words)])
     assert words, "Teks narasi kosong."
 
     r_sil = sh([

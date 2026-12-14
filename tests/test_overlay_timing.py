@@ -80,6 +80,11 @@ class OverlayTimingTests(unittest.TestCase):
         )
         self.assertIn("const ENTER_FRAMES = 6;", overlay)
         self.assertIn("Math.max(1, dur - ENTER_FRAMES)", overlay)
+        vox_card = overlay.split("const VoxDataCard", 1)[1].split("const VoxNewsCard", 1)[0]
+        self.assertIn("const exitFade = interpolate", vox_card)
+        self.assertIn("opacity: exitFade", vox_card)
+        camera_beat = overlay.split("const CameraBeat", 1)[1].split("const REG:", 1)[0]
+        self.assertIn("opacity: snap * 0.92 * exitFade", camera_beat)
 
 
 if __name__ == "__main__":

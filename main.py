@@ -79,12 +79,14 @@ def _build_state(folder, folder_id, plan, scene_pairs, clip_hints, clips, words,
     chosen_theme = theme_override if theme_override != "auto" and theme_override in cfg.THEMES else cfg.safe_theme(plan.get("theme", ""))
     import smart_parser
 
+    dropped_overlays = []
     overlays = smart_parser.sync_overlays_for_plan(
         plan.get("overlays", []),
         words,
         vo_dur,
         has_hook=bool(plan.get("hook_lines")),
         has_cta=bool(plan.get("cta_pertanyaan")),
+        dropped_overlays=dropped_overlays,
     )
 
     return {
@@ -98,7 +100,8 @@ def _build_state(folder, folder_id, plan, scene_pairs, clip_hints, clips, words,
         "cta_text": plan.get("cta_pertanyaan", ""),
         "fakta_konkret": plan.get("fakta_konkret", []),
         "scenes": plan.get("scenes", []), "scene_pairs": scene_pairs,
-        "overlays": overlays, "clip_hints": clip_hints,
+        "overlays": overlays, "dropped_overlays": dropped_overlays,
+        "clip_hints": clip_hints,
         "usable_names": [c["name"] for c in clips],
         "excluded_clips": [], "words": words, "units": units,
     }
@@ -371,13 +374,16 @@ def main():
 
         state = apply_edit_command(state, edit_cmd)
         state.setdefault("plan_mode", plan_mode)
+        dropped_overlays = []
         state["overlays"] = smart_parser.sync_overlays_for_plan(
             state.get("overlays", []),
             state.get("words", []),
             state.get("vo_dur", 0.0),
             has_hook=bool(state.get("hook_lines")),
             has_cta=bool(state.get("cta_text")),
+            dropped_overlays=dropped_overlays,
         )
+        state["dropped_overlays"] = dropped_overlays
 
         for path in (plan_path, legacy_state_path):
             with open(path, "w", encoding="utf-8") as fh:

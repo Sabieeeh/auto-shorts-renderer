@@ -154,9 +154,15 @@ def _pick_anchor_phrase(text_after: str) -> str:
 
 
 def strip_tags(raw_text: str) -> str:
+    """Buang tag [..] dan '*', rapikan spasi, tetapi PERTAHANKAN batas baris.
+
+    Setiap baris di transkrip dianggap batas kalimat (selain . ! ? ;), jadi
+    newline tidak boleh diratakan menjadi spasi.
+    """
     cleaned = _TAG_STRIP_RE.sub(" ", str(raw_text or ""))
     cleaned = cleaned.replace("*", "")
-    return _WS_RE.sub(" ", cleaned).strip()
+    lines = [_WS_RE.sub(" ", line).strip() for line in re.split(r"[\r\n]+", cleaned)]
+    return "\n".join(line for line in lines if line)
 
 
 def auto_sentence_boundaries(text: str) -> List[str]:
@@ -165,6 +171,96 @@ def auto_sentence_boundaries(text: str) -> List[str]:
         return []
     parts = re.split(r"(?<=[.!?;…])\s+|\n+", raw)
     return [p.strip() for p in parts if len(p.strip()) > 4]
+
+
+def _norm_token(token: Any) -> str:
+    return re.sub(r"[^\w]", "", str(token or "").lower())
+
+
+def map_sentences_to_word_ranges(
+    sentences: List[str], words: List[Dict[str, Any]],
+) -> List[Optional[Tuple[int, int]]]:
+    """Petakan tiap kalimat ke rentang indeks kata [start, end) pada `words`.
+
+    Kalimat dan `words` berasal dari teks yang sama, jadi pemetaan utama
+    adalah pencocokan token berurutan (tidak terpengaruh koma). Jika tidak
+    cocok persis (mis. kalimat pendek dibuang atau narasi diparafrase),
+    dicari kemunculan 4 kata pertama ke depan dari kursor. Hasil `None`
+    berarti kalimat tidak bisa ditemukan.
+    """
+    norms = [_norm_token(w.get("n", w.get("w", ""))) for w in words]
+    ranges: List[Optional[Tuple[int, int]]] = []
+    cursor = 0
+    for sentence in sentences:
+        tokens = [_norm_token(t) for t in str(sentence or "").split()]
+        count = len(tokens)
+        if count == 0:
+            ranges.append(None)
+            continue
+
+        if cursor + count <= len(norms) and norms[cursor:cursor + count] == tokens:
+            ranges.append((cursor, cursor + count))
+            cursor += count
+            continue
+
+        head = tokens[:4]
+        start: Optional[int] = None
+        for i in range(cursor, len(norms) - len(head) + 1):
+            if all(
+                norms[i + k] == head[k]
+                or (
+                    norms[i + k] and head[k]
+                    and SequenceMatcher(None, norms[i + k], head[k]).ratio() >= 0.82
+                )
+                for k in range(len(head))
+            ):
+                start = i
+                break
+        if start is None:
+            ranges.append(None)
+            continue
+        ranges.append((start, min(len(norms), start + count)))
+        cursor = start + len(head)
+    return ranges
+
+
+def scene_start_times(
+    sentences: List[str], words: List[Dict[str, Any]], vo_dur: float,
+) -> List[float]:
+    """Waktu mulai tiap kalimat/adegan. Adegan pertama selalu t=0.0.
+
+    Adegan ke-k mulai di kata pertama kalimat ke-k; kalimat yang tidak
+    ditemukan diinterpolasi di antara tetangganya. Hasil monoton naik.
+    """
+    count = len(sentences)
+    if count == 0:
+        return []
+    ranges = map_sentences_to_word_ranges(sentences, words)
+    starts: List[Optional[float]] = [None] * count
+    for i, found in enumerate(ranges):
+        if found is not None and 0 <= found[0] < len(words):
+            starts[i] = float(words[found[0]]["t0"])
+    starts[0] = 0.0
+
+    i = 1
+    while i < count:
+        if starts[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < count and starts[j] is None:
+            j += 1
+        left = float(starts[i - 1])
+        right = float(starts[j]) if j < count else float(vo_dur)
+        for k in range(i, j):
+            starts[k] = left + (right - left) * (k - i + 1) / (j - i + 1)
+        i = j
+
+    result: List[float] = []
+    for value in starts:
+        value = min(float(value), float(vo_dur))
+        result.append(max(value, result[-1]) if result else 0.0)
+    return result
 
 
 def _is_meaningful_word(w: str) -> bool:
@@ -356,8 +452,18 @@ def parse_markup_tags(raw_text: str) -> Dict[str, Any]:
         tag_type = (m.group(1) or "").strip().upper()
         if tag_type not in cfg.MARKUP_TAGS: continue
         args_raw = (m.group(2) or "").strip()
-        after_text = raw[m.end():m.end() + 240]
-        anchor = _pick_anchor_phrase(after_text)
+        after_text = raw[m.end():]
+        after_sentence = re.split(r"(?<=[.!?;…])\s+|[\r\n]+", after_text, maxsplit=1)[0]
+        if tag_type == "MAP":
+            location = args_raw.split("|", 1)[0].strip()
+            clean_sentence = _TAG_STRIP_RE.sub(" ", after_sentence)
+            location_pattern = rf"(?<!\w){re.escape(location)}(?!\w)"
+            if location and re.search(location_pattern, clean_sentence, re.I):
+                anchor = location
+            else:
+                anchor = _pick_anchor_phrase(after_sentence)
+        else:
+            anchor = _pick_anchor_phrase(after_text[:240])
 
         if tag_type == "HOOK":
             parts = [p.strip() for p in args_raw.split("|") if p.strip()]
@@ -486,11 +592,16 @@ def merge_with_tags(auto_plan: Dict[str, Any], parsed_tags: Dict[str, Any]) -> D
     if parsed_tags.get("hook_lines"): merged["hook_lines"] = list(parsed_tags["hook_lines"])
     if parsed_tags.get("cta_text"): merged["cta_pertanyaan"] = parsed_tags["cta_text"]
 
+    # Dedupe per (trigger, jenis tag): tag berdampingan seperti
+    # "[KINETIC: ..] [MAP: ..]" memakai anchor yang sama dan keduanya harus lolos.
     seen_triggers: set = set()
+    seen_keys: set = set()
     tag_ovs: List[Dict[str, Any]] = []
     for ov in parsed_tags.get("overlays", []):
         trig = (ov.get("trigger") or "").strip().lower()
-        if not trig or trig in seen_triggers: continue
+        key = (trig, str(ov.get("_tag_type") or ov.get("type") or ""))
+        if not trig or key in seen_keys: continue
+        seen_keys.add(key)
         seen_triggers.add(trig)
         ov_copy = dict(ov); ov_copy["_fixed"] = True; tag_ovs.append(ov_copy)
 
@@ -515,9 +626,13 @@ def sync_overlays_for_plan(
     min_gap: Optional[float] = None,
     has_hook: bool = True,
     has_cta: bool = True,
+    dropped_overlays: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     min_duration = 3.8
     gap = cfg.OVERLAY_MIN_GAP if min_gap is None else float(min_gap)
+    frame_gap = 6 / cfg.FPS
+    if dropped_overlays is not None:
+        dropped_overlays.clear()
 
     def normalize(word: str) -> str:
         return re.sub(r"[^\w]", "", str(word).lower())
@@ -525,20 +640,23 @@ def sync_overlays_for_plan(
     sentence_ranges: Dict[Any, Tuple[int, int]] = {}
     sentence_order: List[Any] = []
     for index, word in enumerate(words):
-        unit = word.get("u")
-        if unit is None:
-            continue
-        if unit not in sentence_ranges:
-            sentence_order.append(unit)
-            sentence_ranges[unit] = (index, index + 1)
+        sentence = word.get("s", word.get("u", 0))
+        if sentence not in sentence_ranges:
+            sentence_order.append(sentence)
+            sentence_ranges[sentence] = (index, index + 1)
         else:
-            sentence_ranges[unit] = (sentence_ranges[unit][0], index + 1)
+            sentence_ranges[sentence] = (sentence_ranges[sentence][0], index + 1)
+
+    def drop(overlay: Dict[str, Any], reason: str) -> None:
+        if dropped_overlays is not None:
+            dropped_overlays.append({**overlay, "drop_reason": reason})
 
     scheduled: List[Dict[str, Any]] = []
     for overlay in overlays:
         trigger = [normalize(token) for token in str(overlay.get("trigger") or "").split()]
         trigger = [token for token in trigger if token]
         if not trigger:
+            drop(overlay, "empty_trigger")
             continue
 
         match_index: Optional[int] = None
@@ -555,50 +673,73 @@ def sync_overlays_for_plan(
                 match_index = i
                 break
         if match_index is None:
+            drop(overlay, "trigger_not_found")
             continue
 
         match = words[match_index]
-        unit = match.get("u")
+        sentence = match.get("s", match.get("u", 0))
         next_sentence_start: Optional[float] = None
-        if unit in sentence_ranges:
-            first, stop = sentence_ranges[unit]
+        if sentence in sentence_ranges:
+            first, stop = sentence_ranges[sentence]
             sentence_start = float(words[first]["t0"])
             sentence_end = float(words[stop - 1]["t1"])
-            unit_position = sentence_order.index(unit)
-            if unit_position + 1 < len(sentence_order):
-                next_first, _ = sentence_ranges[sentence_order[unit_position + 1]]
+            sentence_position = sentence_order.index(sentence)
+            if sentence_position + 1 < len(sentence_order):
+                next_first, _ = sentence_ranges[sentence_order[sentence_position + 1]]
                 next_sentence_start = float(words[next_first]["t0"])
         else:
             sentence_start = float(match["t0"])
             sentence_end = float(match.get("t1", sentence_start))
 
-        if has_hook and sentence_start < 3.2:
+        is_fixed = bool(overlay.get("_fixed"))
+        if has_hook and sentence_start < 3.2 and not is_fixed:
+            drop(overlay, "inside_hook")
             continue
         if has_cta and vo_dur > 8.0 and sentence_start > vo_dur - 3.2:
+            drop(overlay, "inside_cta")
             continue
 
         item = dict(overlay)
-        item["t0"] = sentence_start
+        item["t0"] = max(sentence_start, 3.2) if has_hook and is_fixed else sentence_start
         item["_sentence_end"] = sentence_end
         item["_next_sentence_start"] = next_sentence_start
-        item["_sync_dur"] = max(min_duration, sentence_end - sentence_start - 0.2)
+        item["_sync_dur"] = max(min_duration, sentence_end - item["t0"] - 0.2)
         scheduled.append(item)
 
-    scheduled.sort(key=lambda item: (item["t0"], not bool(item.get("_fixed"))))
+    scheduled.sort(key=lambda item: item["t0"])
     fixed = [item for item in scheduled if item.get("_fixed")]
     automatic = [item for item in scheduled if not item.get("_fixed")]
 
     def clashes(first: Dict[str, Any], second: Dict[str, Any]) -> bool:
         first_end = first["t0"] + first["_sync_dur"]
         second_end = second["t0"] + second["_sync_dur"]
-        return first["t0"] < second_end + gap and second["t0"] < first_end + gap
+        required_gap = frame_gap if first.get("_fixed") and second.get("_fixed") else gap
+        return first["t0"] < second_end + required_gap and second["t0"] < first_end + required_gap
 
-    kept = list(fixed)
+    kept: List[Dict[str, Any]] = []
+    for item in fixed:
+        for existing in kept:
+            if clashes(item, existing):
+                item["t0"] = max(
+                    item["t0"],
+                    existing["t0"] + existing["_sync_dur"] + frame_gap,
+                )
+        item["_sync_dur"] = max(
+            min_duration,
+            item["_sentence_end"] - item["t0"] - 0.2,
+        )
+        if item["t0"] + item["_sync_dur"] > vo_dur:
+            drop(item, "insufficient_voice_duration")
+            continue
+        kept.append(item)
+
     for item in automatic:
         if not any(clashes(item, existing) for existing in kept):
             kept.append(item)
+        else:
+            drop(item, "overlaps_existing_overlay")
 
-    kept.sort(key=lambda item: (item["t0"], not bool(item.get("_fixed"))))
+    kept.sort(key=lambda item: item["t0"])
     result: List[Dict[str, Any]] = []
     for index, item in enumerate(kept):
         sentence_start = item["t0"]
@@ -611,7 +752,10 @@ def sync_overlays_for_plan(
         if has_cta and vo_dur > 8.0:
             end_limit = min(end_limit, vo_dur - 3.2)
 
-        overlay_end = min(overlay_end, end_limit)
+        if item.get("_fixed"):
+            overlay_end = sentence_start + item["_sync_dur"]
+        else:
+            overlay_end = min(overlay_end, end_limit)
         has_cta_boundary = has_cta and vo_dur > 8.0 and sentence_start < vo_dur - 3.2
         has_next_boundary = (
             item["_next_sentence_start"] is not None
@@ -619,6 +763,7 @@ def sync_overlays_for_plan(
             or has_cta_boundary
         )
         if has_next_boundary and overlay_end < sentence_start + min_duration:
+            drop(item, "below_minimum_duration")
             continue
         item["t1"] = overlay_end
         item.pop("_sentence_end")

@@ -85,6 +85,91 @@ def find_trigger(words: List[dict], trig: str, after: int = 0) -> Optional[int]:
     return None
 
 
+def build_shot_timeline(
+    scene_pairs: List[dict],
+    words: List[dict],
+    dur: float,
+    clips: List[dict],
+    fps: float = FPS,
+    hook_lines: Optional[List[str]] = None,
+) -> List[dict]:
+    """Build frame-aligned shots using each scene's explicitly assigned clip."""
+    if not scene_pairs:
+        return []
+    if fps <= 0 or dur <= 0:
+        raise ValueError("Durasi dan FPS timeline harus lebih besar dari nol.")
+    # Hook graphics do not rescale voice-aligned shot boundaries.
+
+    def clip_for_scene(scene: dict) -> dict:
+        requested = str(scene.get("klip") or "").replace("\\", "/").strip().casefold()
+        requested_name = os.path.basename(requested)
+        exact = [
+            clip for clip in clips
+            if str(clip.get("name") or "").replace("\\", "/").casefold() == requested
+            or os.path.basename(str(clip.get("name") or "").replace("\\", "/")).casefold() == requested_name
+            or os.path.basename(str(clip.get("path") or "").replace("\\", "/")).casefold() == requested_name
+        ]
+        if not exact:
+            raise ValueError(f"Klip scene tidak tersedia: {scene.get('klip')!r}")
+        return exact[0]
+
+    matched_indices: List[Optional[int]] = []
+    cursor = 0
+    for index, scene in enumerate(scene_pairs):
+        phrase = str(scene.get("kalimat") or scene.get("narasi") or "")
+        tokens = [norm(token) for token in phrase.split() if norm(token)]
+        found = find_trigger(words, " ".join(tokens), cursor) if tokens else None
+        if found is None and tokens:
+            found = find_trigger(words, " ".join(tokens[:4]), cursor)
+        if found is None:
+            found = next(
+                (word_index for word_index, word in enumerate(words)
+                 if word_index >= cursor and word.get("s") == index),
+                None,
+            )
+        matched_indices.append(found)
+        if found is not None:
+            cursor = found + max(1, len(tokens))
+
+    starts = [0.0]
+    for index in range(1, len(scene_pairs)):
+        word_index = matched_indices[index]
+        if word_index is not None:
+            start = float(words[word_index]["t0"])
+        else:
+            start = dur * index / len(scene_pairs)
+        starts.append(start)
+
+    total_frames = max(1, round(dur * fps))
+    if len(scene_pairs) > total_frames:
+        raise ValueError("Jumlah scene melebihi jumlah frame timeline.")
+    bounds = [0]
+    for index, start in enumerate(starts[1:], 1):
+        proposed = round(start * fps)
+        min_bound = bounds[-1] + 1
+        max_bound = total_frames - (len(scene_pairs) - index)
+        bounds.append(max(min_bound, min(proposed, max_bound)))
+    bounds.append(total_frames)
+
+    shots: List[dict] = []
+    for index, scene in enumerate(scene_pairs):
+        clip = clip_for_scene(scene)
+        frames = bounds[index + 1] - bounds[index]
+        shot_dur = frames / fps
+        clip_dur = float(clip.get("dur") or 0.0)
+        loop = clip_dur < shot_dur
+        shots.append({
+            "i": index,
+            "clip": clip,
+            "ss": 0.0,
+            "dur": shot_dur,
+            "frames": frames,
+            "t": bounds[index] / fps,
+            "loop": loop,
+        })
+    return shots
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # 3. KONVERSI GAMBAR DIAM → KELIP
 # ═══════════════════════════════════════════════════════════════════════════
@@ -969,7 +1054,6 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     topic = state.get("topic", "video")
     hook_lines = state.get("hook_lines", [])
     cta_text = state.get("cta_text", "")
-    clip_hints = state.get("clip_hints", {})
     excluded = {x.lower() for x in state.get("excluded_clips", [])}
 
     caps = build_captions(words, units, keywords, dur)
@@ -1024,94 +1108,29 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     hook_window = 5.0 if IS_LONG else 3.0
     grade = "eq=contrast=1.04:saturation=1.05:gamma_r=1.03:gamma_b=0.96,colorbalance=rm=0.03:bm=-0.03"
     scene_pairs = state.get("scene_pairs", [])
-    scenes = scene_pairs or state.get("scenes", [])
-    cut_ts = [0.0]
-    if scenes:
-        word_cursor = 0
-        for idx, scene in enumerate(scenes[1:], 1):
-            phrase = re.sub(r"[^\w\s]", "", str(scene.get("kalimat") or scene.get("narasi") or "")).split()
-            trigger = " ".join(phrase[:4])
-            word_idx = find_trigger(words, trigger, word_cursor)
-            if word_idx is not None:
-                word_cursor = word_idx + max(1, len(phrase[:4]))
-                scene_t = words[word_idx]["t0"]
-            else:
-                scene_t = dur * idx / len(scenes)
-            cut_ts.append(max(cut_ts[-1] + 1 / FPS, min(scene_t, dur - (len(scenes) - idx) / FPS)))
-        cut_ts.append(dur)
+    if scene_pairs:
+        shots = build_shot_timeline(
+            scene_pairs, words, dur, clips, FPS, hook_lines=hook_lines,
+        )
     else:
+        cut_ts = [0.0]
         while cut_ts[-1] < dur - 0.01:
             step = hook_cut if cut_ts[-1] < hook_window else body_cut
             if dur - (cut_ts[-1] + step) < 1.5:
                 step = dur - cut_ts[-1]
             cut_ts.append(min(cut_ts[-1] + step, dur))
-    if hook_lines and dur > 4.5 and cut_ts[1] < 3.0:
-        old_first_end = cut_ts[1]
-        remaining_scale = (dur - 3.0) / (dur - old_first_end)
-        cut_ts = [
-            0.0,
-            3.0,
-            *(3.0 + (t - old_first_end) * remaining_scale for t in cut_ts[2:-1]),
-            dur,
-        ]
-    bounds = [round(t * FPS) for t in cut_ts]
-    bounds[-1] = n_frames
-    n_sh = len(bounds) - 1
-
-    used = {c["key"]: [] for c in clips}
-    used_clips = set()
-    ptr = {c["key"]: 0.0 for c in clips}
-    hint_t: List[tuple] = []
-    for sp in state.get("scene_pairs", []):
-        kal = re.sub(r"[^\w\s]", "", str(sp.get("kalimat", "")).lower()).split()
-        i = find_trigger(words, " ".join(kal[:4]))
-        if i is not None:
-            hint_t.append((words[i]["t0"], sp.get("klip", "")))
-        else:
-            print(f"[hint] TIDAK KETEMU: {' '.join(kal[:4])}")
-    if not hint_t:  # cadangan: perilaku lama
-        for kw, clipname in clip_hints.items():
-            i = find_trigger(words, kw)
-            if i is not None:
-                hint_t.append((words[i]["t0"], clipname))
-
-    def overlap_ok(c, ss, d_seg, relax):
-        return all(min(ss + d_seg, b) - max(ss, a) <= relax * d_seg for a, b in used[c["key"]])
-
-    def pick_shot(d_seg, t_start, t_end, rr):
-        order = clips[rr % len(clips):] + clips[:rr % len(clips)]
-        for t, nm in hint_t:
-            if t_start <= t <= t_end:
-                exact = [c for c in clips if c["name"].lower() == nm.lower()]
-                partial = [c for c in clips if nm.lower() in c["name"].lower() and c not in exact]
-                order = (exact or partial) + order
-        unused_order = [c for c in order if c["key"] not in used_clips]
-        if unused_order:
-            order = unused_order
-        for relax in (0.0, 0.5, 0.8, 1.0):
-            for c in order:
-                if not c.get("is_img") and not c.get("still") and c["dur"] < d_seg + 0.4: continue
-                if c.get("is_img") or c.get("still"):
-                    return c, 0.0, False
-                grid = list(np.arange(0, c["dur"] - d_seg - 0.3, 0.5))
-                if not grid: continue
-                k0 = next((k for k, s in enumerate(grid) if s >= ptr[c["key"]]), 0)
-                for ss in grid[k0:] + grid[:k0]:
-                    if overlap_ok(c, ss, d_seg, relax):
-                        return c, float(ss), False
-        fallback_order = unused_order or order
-        longest = max(fallback_order, key=lambda c: c["dur"])
-        return longest, 0.0, True
-
-    shots: List[dict] = []
-    for i in range(n_sh):
-        fr = bounds[i + 1] - bounds[i]
-        d_seg = fr / FPS
-        c, ss, loop = pick_shot(d_seg, bounds[i] / FPS, bounds[i + 1] / FPS, i)
-        used_clips.add(c["key"])
-        used[c["key"]].append((ss, ss + d_seg))
-        ptr[c["key"]] = ss + d_seg
-        shots.append({"i": i, "clip": c, "ss": ss, "dur": d_seg, "frames": fr, "t": bounds[i] / FPS, "loop": loop})
+        bounds = [round(t * FPS) for t in cut_ts]
+        bounds[-1] = n_frames
+        shots = []
+        for index, (first, last) in enumerate(zip(bounds, bounds[1:])):
+            clip = clips[index % len(clips)]
+            frames = last - first
+            shot_dur = frames / FPS
+            loop = float(clip.get("dur") or 0.0) < shot_dur
+            shots.append({
+                "i": index, "clip": clip, "ss": 0.0, "dur": shot_dur,
+                "frames": frames, "t": first / FPS, "loop": loop,
+            })
 
     for shot in shots:
         is_news_image = shot["clip"]["key"] in vox_news_sources

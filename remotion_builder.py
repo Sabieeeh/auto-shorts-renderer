@@ -295,10 +295,11 @@ const VoxHighlighter: React.FC<any> = ({text, delay = 0, serif = false}) => {
   );
 };
 
-const VoxDataCard: React.FC<any> = ({o}) => {
+const VoxDataCard: React.FC<any> = ({o, dur}) => {
   const f = useCurrentFrame();
   const {fps, width, height} = useVideoConfig();
   const progress = Math.min(1, Math.max(0, spring({frame: f, fps, config: SPR_FLOAT, durationInFrames: ENTER_FRAMES})));
+  const exitFade = interpolate(f, [Math.max(1, dur - ENTER_FRAMES), dur], [1, 0], clamp);
   const isQuote = o.type === "marker_quote";
   const raw = isQuote
     ? (o.text || (Array.isArray(o.lines) ? o.lines.join(" ") : "") || o.label || "")
@@ -314,6 +315,7 @@ const VoxDataCard: React.FC<any> = ({o}) => {
     <AbsoluteFill style={{
       alignItems: "center", justifyContent: "center",
       padding: `${safeTop}px 64px ${safeBottom}px`, boxSizing: "border-box",
+      opacity: exitFade,
     }}>
       <div style={{
         position: "relative", width: "100%", maxWidth: 900,
