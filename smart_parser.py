@@ -121,8 +121,11 @@ def clip_match_score(narration: str, clip_label: str, clip_description: str = ""
 
 def numbered_footage_number(name: str) -> Optional[int]:
     basename = str(name or "").replace("\\", "/").rsplit("/", 1)[-1]
-    match = re.match(r"^(0[1-9])_", basename)
-    return int(match.group(1)) if match else None
+    match = re.match(r"^(\d+)(?:[_\-\s.]|$)", basename)
+    if not match:
+        return None
+    num = int(match.group(1))
+    return num if num > 0 else None
 
 
 def _truncate_words(text: str, max_chars: int) -> str:

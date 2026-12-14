@@ -86,8 +86,8 @@ class PlanPersistenceTests(unittest.TestCase):
     def test_footage_number_requires_prefix_from_01_to_09(self):
         self.assertEqual(smart_parser.numbered_footage_number("01_scene.mp4"), 1)
         self.assertEqual(smart_parser.numbered_footage_number("folder/09_scene.mp4"), 9)
-        self.assertIsNone(smart_parser.numbered_footage_number("10_scene.mp4"))
-        self.assertIsNone(smart_parser.numbered_footage_number("1_scene.mp4"))
+        self.assertEqual(smart_parser.numbered_footage_number("10_scene.mp4"), 10)
+        self.assertEqual(smart_parser.numbered_footage_number("1_scene.mp4"), 1)
 
     def test_clip_edit_updates_persisted_scene_pair(self):
         state = {

@@ -768,7 +768,7 @@ def run_auto_broll(
         if numbered_clips:
             print("[B-roll] Urutan footage bernomor dikunci; pencocokan Claude dilewati.")
             res_match = {"pilihan": []}
-        elif use_api and klip_list:
+        elif False and use_api and klip_list:  # Claude clip reshuffle disabled
             # ── PROMPT MATCHING BROLL CLAUDE ──
             match_prompt = f"""Kamu adalah asisten editor dokumenter. Pasangkan SETIAP kalimat narasi dengan 1 klip video/gambar yang PALING MEMBUKTIKAN isi kalimat tersebut.
 
