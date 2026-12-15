@@ -1161,6 +1161,7 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
 
     scale_up_w = int(W * 1.5)
     scale_up_h = int(H * 1.5)
+    n_sh = len(shots)
 
     def render_shot(s: dict) -> str:
         c, fr = s["clip"], s["frames"]
