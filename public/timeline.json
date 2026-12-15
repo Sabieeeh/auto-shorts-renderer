@@ -106,35 +106,37 @@
     {
       "id": "scene_01",
       "component": "HookOpener",
-      "start_sec": 0.0,
-      "end_sec": 3.85,
+      "start_sec": 0.1,
+      "end_sec": 4.1,
       "sfx": {
         "file": "sfx/hit_deep.wav",
-        "volume": 0.28,
-        "delay_frames": 1
+        "volume": 0.25,
+        "delay_frames": 2
       },
       "props": {
-        "badge": "DOKUMENTER BUDAYA",
-        "headline": "Hanya Ada Tiga Kampung Baduy Dalam",
-        "subheadline": "Menjaga zona sakral tanpa teknologi modern"
+        "badge": "FAKTA UNIK",
+        "headline": "BADUY DALAM",
+        "subheadline": "Hanya ada tiga kampung yang menjaga aturan adat.",
+        "bgVideoSrc": "video/baduy_forest.mp4"
       }
     },
     {
       "id": "scene_02",
-      "component": "DocumentHighlighter",
-      "start_sec": 3.85,
+      "component": "KineticKeywordWall",
+      "start_sec": 4.1,
       "end_sec": 8.0,
       "sfx": {
-        "file": "sfx/marker_swipe.wav",
+        "file": "sfx/whoosh_clean.wav",
         "volume": 0.25,
-        "delay_frames": 10
+        "delay_frames": 2
       },
       "props": {
-        "sourceTitle": "PIKUKUH ADAT KANAEKES",
-        "dateLabel": "ATURAN LELUHUR",
-        "excerptBefore": "Prinsip hidup masyarakat adat: ",
-        "highlightedText": "gunung teu meunang dilebur, lebak teu meunang diruksak",
-        "excerptAfter": " demi keseimbangan alam."
+        "keywords": [
+          "TANPA",
+          "TEKNOLOGI",
+          "MODERN"
+        ],
+        "subtext": "Konsistensi menjaga tradisi leluhur tanpa sentuhan modern."
       }
     }
   ]
