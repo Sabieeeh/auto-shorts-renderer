@@ -14,7 +14,7 @@ av>=12.0.0,<14.0.0
 
 # Google Drive
 google-api-python-client>=2.100.0,<3.0.0
-google-auth>=2.23.0,<3.0.0
+google-auth>=2.56.0,<3.0.0
 google-auth-oauthlib>=1.1.0,<2.0.0
 
 # HTTP
@@ -22,6 +22,9 @@ requests>=2.31.0,<3.0.0
 
 # Anthropic (opsional — hanya dipakai jika USE_API=1)
 anthropic>=0.40.0,<1.0.0
+
+# Gemini AI Director (opsional — dipakai jika USE_MODULAR_DIRECTOR=1)
+google-genai>=1.0.0
 
 # Rotoscoping (roto_typo overlay)
 rembg[cpu]==2.0.69
