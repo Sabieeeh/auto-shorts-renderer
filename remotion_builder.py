@@ -102,9 +102,25 @@ def _build_root_tsx(out_w: int, out_h: int) -> str:
 import {{Composition}} from "remotion";
 import {{Overlay}} from "./Overlay";
 import {{ClipperOverlay}} from "./ClipperOverlay";
+import {{MainComposition as ModularMain}} from "./modular/MainComposition";
 export const Root: React.FC = () => {{
   return (
     <>
+      <Composition
+        id="ModularDirector"
+        component={{ModularMain as any}}
+        width={{{out_w}}}
+        height={{{out_h}}}
+        fps={{30}}
+        durationInFrames={{300}}
+        defaultProps={{{{
+          timeline: {{ total_duration_sec: 10, words: [], scenes: [] }},
+          durationInFrames: 300,
+        }}}}
+        calculateMetadata={{({{props}}: any) => ({{
+          durationInFrames: Math.max(30, props.durationInFrames || 300),
+        }})}}
+      />
       <Composition
         id="Overlay"
         component={{Overlay as any}}
@@ -1329,6 +1345,20 @@ def prepare_remotion_project(
             os.path.join(remo_dir, "public", "sfx"),
             dirs_exist_ok=True,
         )
+
+    # Salin 10 komponen modular & timeline.json jika tersedia
+    repo_root = os.path.dirname(os.path.abspath(__file__))
+    tpl_dir = os.path.join(repo_root, "remotion_templates")
+    if os.path.isdir(tpl_dir):
+        shutil.copytree(
+            tpl_dir,
+            os.path.join(remo_dir, "src", "modular"),
+            dirs_exist_ok=True,
+        )
+    tl_src = os.path.join(repo_root, "public", "timeline.json")
+    if os.path.isfile(tl_src):
+        os.makedirs(os.path.join(remo_dir, "public"), exist_ok=True)
+        shutil.copy2(tl_src, os.path.join(remo_dir, "public", "timeline.json"))
 
     if roto_video_path and os.path.isfile(roto_video_path):
         shutil.copy2(

@@ -1037,6 +1037,7 @@ def _safe_rm(path: str) -> None:
 def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str = REMOTION_DIR) -> str:
     os.makedirs(work_dir, exist_ok=True)
     studio_style = os.environ.get("STUDIO_STYLE") == "1"
+    use_modular = os.environ.get("USE_MODULAR_DIRECTOR", "").strip().lower() in ("1", "true", "yes", "on")
     vo_path = os.path.join(work_dir, "VO_padat.wav")
     audio_cands = sorted(glob.glob(f"{proj_dir}/*.mp3") + glob.glob(f"{proj_dir}/*.m4a") + glob.glob(f"{proj_dir}/*.wav"))
     vo_source = audio_cands[0] if audio_cands else None
@@ -1372,6 +1373,71 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
 
     if studio_style:
         studio_overlay_file = render_studio_overlay(used_codec)
+
+    if use_modular:
+        try:
+            from scripts.gemini_director import build_director_timeline
+            whisper_words = [
+                {"word": w.get("w", ""), "start": float(w.get("t0", 0.0)), "end": float(w.get("t1", 0.0))}
+                for w in words if w.get("w")
+            ]
+            broll_files = []
+            for idx_c, c in enumerate(clips):
+                ext = os.path.splitext(c["path"])[1].lower()
+                pub_broll = f"broll_{idx_c:03d}{ext}"
+                shutil.copy2(c["path"], os.path.join(remo_dir, "public", pub_broll))
+                broll_files.append(pub_broll)
+            try:
+                tl_data = build_director_timeline(whisper_words, broll_files, topic_context=topic)
+                print("[ModularDirector] Timeline dibuat oleh Gemini 2.5 Flash!")
+            except Exception as ge:
+                print(f"[ModularDirector] Fallback timeline lokal ({str(ge)[:120]})")
+                tl_data = {
+                    "total_duration_sec": dur,
+                    "words": whisper_words,
+                    "scenes": [
+                        {
+                            "id": "scene_01",
+                            "component": "HookOpener",
+                            "start_sec": 0.0,
+                            "end_sec": min(dur, 4.0),
+                            "sfx": {"file": "sfx/hit_deep.wav", "volume": 0.28, "delay_frames": 1},
+                            "props": {
+                                "badge": "DOKUMENTER",
+                                "headline": " ".join(hook_lines) if hook_lines else topic.upper(),
+                                "bgVideoSrc": broll_files[0] if broll_files else "",
+                            },
+                        },
+                        {
+                            "id": "scene_02",
+                            "component": "FastCutBurst",
+                            "start_sec": min(dur, 4.0),
+                            "end_sec": dur,
+                            "sfx": {"file": "sfx/whoosh_clean.wav", "volume": 0.22, "delay_frames": 0},
+                            "props": {
+                                "klipList": broll_files,
+                                "intervalSec": 0.6,
+                                "overlayTag": topic.upper(),
+                            },
+                        },
+                    ],
+                }
+            tl_data["total_duration_sec"] = dur
+            mod_props = {"timeline": tl_data, "durationInFrames": n_frames}
+            mod_props_path = os.path.join(remo_dir, "modular_props.json")
+            with open(mod_props_path, "w", encoding="utf-8") as mfh:
+                json.dump(mod_props, mfh, ensure_ascii=False)
+            mod_mp4 = os.path.join(remo_dir, "out", "modular_base.mp4")
+            sh([
+                "npx", "remotion", "render", "src/index.ts", "ModularDirector",
+                mod_mp4, "--props=modular_props.json", "--codec=h264",
+                "--crf=17", "--overwrite", f"--concurrency={conc}",
+            ], cwd=remo_dir)
+            if os.path.isfile(mod_mp4) and os.path.getsize(mod_mp4) > 10000:
+                shutil.copy2(mod_mp4, base_mp4)
+                print("[ModularDirector] Base video berhasil diganti dengan 10 komponen modular!")
+        except Exception as me:
+            print(f"[ModularDirector] Dilewati, pakai render standar: {str(me)[:200]}")
 
     for p in roto_tmp_files: _safe_rm(p)
 

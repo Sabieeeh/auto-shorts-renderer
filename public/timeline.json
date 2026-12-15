@@ -1,0 +1,141 @@
+{
+  "total_duration_sec": 8.0,
+  "words": [
+    {
+      "word": "Banyak",
+      "start": 0.1,
+      "end": 0.45
+    },
+    {
+      "word": "yang",
+      "start": 0.45,
+      "end": 0.65
+    },
+    {
+      "word": "belum",
+      "start": 0.65,
+      "end": 0.95
+    },
+    {
+      "word": "tahu,",
+      "start": 0.95,
+      "end": 1.35
+    },
+    {
+      "word": "di",
+      "start": 1.4,
+      "end": 1.55
+    },
+    {
+      "word": "Baduy",
+      "start": 1.55,
+      "end": 1.95
+    },
+    {
+      "word": "Dalam",
+      "start": 1.95,
+      "end": 2.35
+    },
+    {
+      "word": "hanya",
+      "start": 2.4,
+      "end": 2.7
+    },
+    {
+      "word": "ada",
+      "start": 2.7,
+      "end": 2.9
+    },
+    {
+      "word": "tiga",
+      "start": 2.9,
+      "end": 3.3
+    },
+    {
+      "word": "kampung",
+      "start": 3.3,
+      "end": 3.85
+    },
+    {
+      "word": "yang",
+      "start": 3.9,
+      "end": 4.1
+    },
+    {
+      "word": "menjaga",
+      "start": 4.1,
+      "end": 4.6
+    },
+    {
+      "word": "aturan",
+      "start": 4.6,
+      "end": 5.05
+    },
+    {
+      "word": "adat",
+      "start": 5.05,
+      "end": 5.45
+    },
+    {
+      "word": "tanpa",
+      "start": 5.45,
+      "end": 5.85
+    },
+    {
+      "word": "teknologi",
+      "start": 5.85,
+      "end": 6.45
+    },
+    {
+      "word": "modern",
+      "start": 6.45,
+      "end": 7.05
+    },
+    {
+      "word": "sama",
+      "start": 7.05,
+      "end": 7.45
+    },
+    {
+      "word": "sekali.",
+      "start": 7.45,
+      "end": 8.0
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene_01",
+      "component": "HookOpener",
+      "start_sec": 0.0,
+      "end_sec": 3.85,
+      "sfx": {
+        "file": "sfx/hit_deep.wav",
+        "volume": 0.28,
+        "delay_frames": 1
+      },
+      "props": {
+        "badge": "DOKUMENTER BUDAYA",
+        "headline": "Hanya Ada Tiga Kampung Baduy Dalam",
+        "subheadline": "Menjaga zona sakral tanpa teknologi modern"
+      }
+    },
+    {
+      "id": "scene_02",
+      "component": "DocumentHighlighter",
+      "start_sec": 3.85,
+      "end_sec": 8.0,
+      "sfx": {
+        "file": "sfx/marker_swipe.wav",
+        "volume": 0.25,
+        "delay_frames": 10
+      },
+      "props": {
+        "sourceTitle": "PIKUKUH ADAT KANAEKES",
+        "dateLabel": "ATURAN LELUHUR",
+        "excerptBefore": "Prinsip hidup masyarakat adat: ",
+        "highlightedText": "gunung teu meunang dilebur, lebak teu meunang diruksak",
+        "excerptAfter": " demi keseimbangan alam."
+      }
+    }
+  ]
+}
