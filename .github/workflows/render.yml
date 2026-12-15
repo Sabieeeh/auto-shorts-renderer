@@ -34,7 +34,9 @@
 #   GDRIVE_REFRESH_TOKEN     : OAuth Drive
 #   GDRIVE_SERVICE_ACCOUNT_JSON : (alternatif OAuth) JSON service account
 #
-#   OPSIONAL (tidak dibaca secara default — offline planner v2):
+#   OPSIONAL:
+#   GEMINI_API_KEY           : API key Google AI Studio untuk 10 komponen modular
+#   USE_MODULAR_DIRECTOR     : "1" untuk aktifkan 10 komponen modular Remotion
 #   ANTHROPIC_API_KEY        : hanya dipakai jika USE_API=1
 #   AUTO_MODEL               : nama model Claude (jika USE_API=1)
 #   USE_API                  : "1" untuk aktifkan planner API
@@ -224,6 +226,9 @@ jobs:
           AUTO_MODEL: ${{ secrets.AUTO_MODEL }}
           USE_API: ${{ vars.USE_API }}
           RIG_OFF: ${{ vars.RIG_OFF }}
+          # ── Gemini 3.5 Flash-Lite Modular Director (10 Komponen) ────
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          USE_MODULAR_DIRECTOR: "1"
         run: |
           set -e
           python main.py
