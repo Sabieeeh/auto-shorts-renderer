@@ -1,81 +1,91 @@
-import React from 'react';
-import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
-import { WordTimestamp } from '../types/timeline';
+import React from "react";
+import { useCurrentFrame, useVideoConfig, spring } from "remotion";
+import { WordTiming } from "../types/timeline";
 
 interface WordSyncCaptionProps {
-  words: WordTimestamp[];
-  highlightColor?: string;
+  words: WordTiming[];
+  accentColor?: string;
 }
 
 export const WordSyncCaption: React.FC<WordSyncCaptionProps> = ({
-  words = [],
-  highlightColor = '#F59E0B',
+  words,
+  accentColor = "#FFD682",
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const currentTimeSec = frame / fps;
+  const currentTime = frame / fps;
 
-  const chunkSize = 4;
-  const chunks: WordTimestamp[][] = [];
-  for (let i = 0; i < words.length; i += chunkSize) {
-    chunks.push(words.slice(i, i + chunkSize));
-  }
+  const CHUNK_SIZE = 4;
+  const activeIdx = words.findIndex(
+    (w) => currentTime >= w.start - 0.05 && currentTime <= w.end + 0.15
+  );
 
-  const activeChunk = chunks.find((chunk) => {
-    const start = chunk[0]?.start ?? 0;
-    const end = chunk[chunk.length - 1]?.end ?? 0;
-    return currentTimeSec >= start - 0.05 && currentTimeSec <= end + 0.15;
-  });
+  if (activeIdx === -1) return null;
 
-  if (!activeChunk) return null;
+  const chunkIndex = Math.floor(activeIdx / CHUNK_SIZE);
+  const chunk = words.slice(
+    chunkIndex * CHUNK_SIZE,
+    (chunkIndex + 1) * CHUNK_SIZE
+  );
 
   return (
-    <AbsoluteFill
+    <div
       style={{
-        justifyContent: 'flex-end',
-        alignItems: 'center',
-        paddingBottom: 290,
-        paddingLeft: 56,
-        paddingRight: 96,
-        pointerEvents: 'none',
+        position: "absolute",
+        bottom: 240,
+        left: 48,
+        right: 48,
+        display: "flex",
+        justifyContent: "center",
+        pointerEvents: "none",
         zIndex: 50,
       }}
     >
       <div
         style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'center',
-          gap: '10px 14px',
-          backgroundColor: 'rgba(9, 13, 22, 0.74)',
-          backdropFilter: 'blur(8px)',
-          padding: '14px 26px',
+          backgroundColor: "rgba(10, 14, 18, 0.78)",
+          backdropFilter: "blur(8px)",
+          padding: "12px 22px",
           borderRadius: 14,
-          border: '1px solid rgba(255, 255, 255, 0.1)',
+          border: "1px solid rgba(255,255,255,0.12)",
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: "8px 12px",
+          maxWidth: "92%",
         }}
       >
-        {activeChunk.map((item, idx) => {
-          const isSpeaking =
-            currentTimeSec >= item.start && currentTimeSec <= item.end + 0.08;
+        {chunk.map((item, idx) => {
+          const isCurrent =
+            currentTime >= item.start - 0.04 && currentTime <= item.end + 0.08;
+          const pop = spring({
+            frame: Math.max(0, frame - Math.floor(item.start * fps)),
+            fps,
+            config: { damping: 14, stiffness: 220 },
+          });
 
           return (
             <span
-              key={`${item.word}-${idx}`}
+              key={`${item.start}-${idx}`}
               style={{
-                fontFamily: 'Inter, system-ui, sans-serif',
-                fontSize: 42,
+                fontFamily: "Inter, Montserrat, sans-serif",
                 fontWeight: 800,
-                color: isSpeaking ? highlightColor : '#F8FAFC',
-                transform: isSpeaking ? 'scale(1.08)' : 'scale(1)',
-                transition: 'transform 0.08s ease-out',
-                textShadow: '0 4px 16px rgba(0, 0, 0, 0.85)',
+                fontSize: 40,
+                lineHeight: 1.2,
+                letterSpacing: "0.02em",
+                color: isCurrent ? accentColor : "#FFFFFF",
+                textShadow: "0 2px 10px rgba(0,0,0,0.85)",
+                transform: isCurrent ? `scale(${1 + 0.06 * pop})` : "scale(1)",
+                display: "inline-block",
+                whiteSpace: "pre",
               }}
             >
-              {item.word}
+              {item.word.trim()}{" "}
             </span>
           );
         })}
       </div>
-    </AbsoluteFill>
+    </div>
   );
 };

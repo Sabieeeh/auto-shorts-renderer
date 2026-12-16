@@ -1365,15 +1365,17 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
         sh(command, cwd=remo_dir)
         return studio_file
 
-    try:
-        overlay_file, used_codec = render_overlay(glass_src)
-    except Exception as e:
-        if glass_src is None: raise
-        print(f"[peringatan] Render dgn latar kaca gagal ({str(e)[-300:]}); mengulang tanpa latar kaca...")
-        overlay_file, used_codec = render_overlay(None)
+    overlay_file, used_codec = None, "vp9"
+    if not use_modular:
+        try:
+            overlay_file, used_codec = render_overlay(glass_src)
+        except Exception as e:
+            if glass_src is None: raise
+            print(f"[peringatan] Render dgn latar kaca gagal ({str(e)[-300:]}); mengulang tanpa latar kaca...")
+            overlay_file, used_codec = render_overlay(None)
 
-    if studio_style:
-        studio_overlay_file = render_studio_overlay(used_codec)
+        if studio_style:
+            studio_overlay_file = render_studio_overlay(used_codec)
 
     if use_modular:
         try:
@@ -1390,55 +1392,49 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
                 broll_files.append(pub_broll)
             try:
                 tl_data = build_director_timeline(whisper_words, broll_files, topic_context=topic)
-                print("[ModularDirector] Timeline dibuat oleh Gemini 2.5 Flash!")
+                print("[ModularDirector] Timeline dibuat oleh Gemini AI Director!")
             except Exception as ge:
-                print(f"[ModularDirector] Fallback timeline lokal ({str(ge)[:120]})")
-                tl_data = {
-                    "total_duration_sec": dur,
-                    "words": whisper_words,
-                    "scenes": [
-                        {
-                            "id": "scene_01",
-                            "component": "HookOpener",
-                            "start_sec": 0.0,
-                            "end_sec": min(dur, 4.0),
-                            "sfx": {"file": "sfx/hit_deep.wav", "volume": 0.28, "delay_frames": 1},
-                            "props": {
-                                "badge": "DOKUMENTER",
-                                "headline": " ".join(hook_lines) if hook_lines else topic.upper(),
-                                "bgVideoSrc": broll_files[0] if broll_files else "",
-                            },
-                        },
-                        {
-                            "id": "scene_02",
-                            "component": "FastCutBurst",
-                            "start_sec": min(dur, 4.0),
-                            "end_sec": dur,
-                            "sfx": {"file": "sfx/whoosh_clean.wav", "volume": 0.22, "delay_frames": 0},
-                            "props": {
-                                "klipList": broll_files,
-                                "intervalSec": 0.6,
-                                "overlayTag": topic.upper(),
-                            },
-                        },
-                    ],
-                }
+                print(f"[ModularDirector] Fallback timeline berurutan ({str(ge)[:120]})")
+                fallback_scenes = []
+                n_clips = max(1, len(broll_files))
+                for idx_s, sh_item in enumerate(shots or [{"t": 0.0, "dur": dur}]):
+                    t_start = round(float(sh_item["t"]), 3)
+                    t_end = round(dur if idx_s == len(shots or [1]) - 1 else min(dur, float(sh_item["t"] + sh_item["dur"])), 3)
+                    b_src = broll_files[idx_s % n_clips] if broll_files else ""
+                    is_vid = not b_src.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
+                    if idx_s == 0:
+                        fallback_scenes.append({
+                            "id": "scene_01", "component": "HookOpener",
+                            "start_sec": t_start, "end_sec": t_end,
+                            "sfx": {"file": "sfx/hit_deep.wav", "volume": 0.25, "delay_frames": 1},
+                            "props": {"badge": "DOKUMENTER", "headline": " ".join(hook_lines) if hook_lines else topic.upper(), "subheadline": "", "bgVideoSrc": b_src},
+                        })
+                    elif idx_s == len(shots or [1]) - 1 and cta_text:
+                        fallback_scenes.append({
+                            "id": f"scene_{idx_s + 1:02d}", "component": "SoftProductSpotlight",
+                            "start_sec": t_start, "end_sec": t_end,
+                            "sfx": {"file": "sfx/chime_soft.wav", "volume": 0.20, "delay_frames": 0},
+                            "props": {"badge": "PERLENGKAPAN", "productName": "Dry Bag & Sandal Gunung", "benefitLine": "Siapkan perlengkapan aman di jalur sungai", "ctaHint": cta_text, "bgVideoSrc": b_src},
+                        })
+                    else:
+                        fallback_scenes.append({
+                            "id": f"scene_{idx_s + 1:02d}", "component": "FramedMediaCard",
+                            "start_sec": t_start, "end_sec": t_end, "sfx": None,
+                            "props": {"mediaSrc": b_src, "isVideo": is_vid, "locationTag": topic.upper(), "caption": ""},
+                        })
+                tl_data = {"total_duration_sec": dur, "words": whisper_words, "scenes": fallback_scenes}
             tl_data["total_duration_sec"] = dur
             mod_props = {"timeline": tl_data, "durationInFrames": n_frames}
-            mod_props_path = os.path.join(remo_dir, "modular_props.json")
-            with open(mod_props_path, "w", encoding="utf-8") as mfh:
+            with open(os.path.join(remo_dir, "modular_props.json"), "w", encoding="utf-8") as mfh:
                 json.dump(mod_props, mfh, ensure_ascii=False)
             mod_mp4 = os.path.join(remo_dir, "out", "modular_base.mp4")
-            sh([
-                "npx", "remotion", "render", "src/index.ts", "ModularDirector",
-                mod_mp4, "--props=modular_props.json", "--codec=h264",
-                "--crf=17", "--overwrite", f"--concurrency={conc}",
-            ], cwd=remo_dir)
+            sh(["npx", "remotion", "render", "src/index.ts", "ModularDirector", mod_mp4, "--props=modular_props.json", "--codec=h264", "--crf=17", "--overwrite", f"--concurrency={conc}"], cwd=remo_dir)
             if os.path.isfile(mod_mp4) and os.path.getsize(mod_mp4) > 10000:
                 shutil.copy2(mod_mp4, base_mp4)
                 print("[ModularDirector] Base video berhasil diganti dengan 10 komponen modular!")
         except Exception as me:
-            print(f"[ModularDirector] Dilewati, pakai render standar: {str(me)[:200]}")
+            print(f"[ModularDirector] Gagal, beralih ke overlay standar: {str(me)[:200]}")
+            overlay_file, used_codec = render_overlay(glass_src)
 
     for p in roto_tmp_files: _safe_rm(p)
 
@@ -1463,24 +1459,29 @@ def render_final_video(state: dict, proj_dir: str, work_dir: str, remo_dir: str 
     out_name = f"{prefix}_{slug}.mp4"
     final_mp4 = os.path.join(work_dir, out_name)
 
-    legacy_overlay_in = ["-c:v", "libvpx-vp9", "-i", overlay_file] if used_codec == "vp9" else ["-i", overlay_file]
-    if studio_overlay_file:
-        studio_overlay_in = ["-c:v", "libvpx-vp9", "-i", studio_overlay_file] if used_codec == "vp9" else ["-i", studio_overlay_file]
-        if has_talking_head:
-            ov_in = legacy_overlay_in + studio_overlay_in
-            fc_final = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto[base];[2:v]format=rgba[studio];[base][studio]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
-        else:
-            ov_in = studio_overlay_in + legacy_overlay_in
-            fc_final = "[1:v]format=rgba[studio];[2:v]format=rgba[ov];[0:v][studio]overlay=0:0:format=auto[base];[base][ov]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
-        audio_input = "3:a"
+    if overlay_file is None:
+        fc_clean = "[0:v]format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
+        sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4, "-i", mix_wav, "-filter_complex", fc_clean, "-map", "[v]", "-map", "1:a", "-frames:v", str(n_frames), "-shortest", "-c:v", "libx264", "-crf", str(FINAL_CRF), "-maxrate", FINAL_MAXRATE, "-bufsize", "20M", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", final_mp4])
     else:
-        ov_in = legacy_overlay_in
-        fc_final = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
-        audio_input = "2:a"
-    sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4] + ov_in + ["-i", mix_wav, "-filter_complex", fc_final, "-map", "[v]", "-map", audio_input, "-frames:v", str(n_frames), "-shortest", "-c:v", "libx264", "-crf", str(FINAL_CRF), "-maxrate", FINAL_MAXRATE, "-bufsize", "20M", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", final_mp4])
+        legacy_overlay_in = ["-c:v", "libvpx-vp9", "-i", overlay_file] if used_codec == "vp9" else ["-i", overlay_file]
+        if studio_overlay_file:
+            studio_overlay_in = ["-c:v", "libvpx-vp9", "-i", studio_overlay_file] if used_codec == "vp9" else ["-i", studio_overlay_file]
+            if has_talking_head:
+                ov_in = legacy_overlay_in + studio_overlay_in
+                fc_final = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto[base];[2:v]format=rgba[studio];[base][studio]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
+            else:
+                ov_in = studio_overlay_in + legacy_overlay_in
+                fc_final = "[1:v]format=rgba[studio];[2:v]format=rgba[ov];[0:v][studio]overlay=0:0:format=auto[base];[base][ov]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
+            audio_input = "3:a"
+        else:
+            ov_in = legacy_overlay_in
+            fc_final = "[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:format=auto,format=yuv420p,vignette=angle=PI/4.5" + (f",noise=alls={GRAIN}:allf=t" if GRAIN else "") + "[v]"
+            audio_input = "2:a"
+        sh(["ffmpeg", "-y", "-v", "error", "-i", base_mp4] + ov_in + ["-i", mix_wav, "-filter_complex", fc_final, "-map", "[v]", "-map", audio_input, "-frames:v", str(n_frames), "-shortest", "-c:v", "libx264", "-crf", str(FINAL_CRF), "-maxrate", FINAL_MAXRATE, "-bufsize", "20M", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", final_mp4])
 
     try:
-        _safe_rm(base_mp4); _safe_rm(blur_p); _safe_rm(mix_wav); _safe_rm(stem_wav); _safe_rm(overlay_file)
+        _safe_rm(base_mp4); _safe_rm(blur_p); _safe_rm(mix_wav); _safe_rm(stem_wav)
+        if overlay_file: _safe_rm(overlay_file)
         if studio_overlay_file: _safe_rm(studio_overlay_file)
         _safe_rm(os.path.join(work_dir, "stills")); _safe_rm(os.path.join(work_dir, "frames")); _safe_rm(os.path.join(work_dir, "phone.png"))
     except Exception as e:
