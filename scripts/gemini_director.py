@@ -9,30 +9,62 @@ except ImportError:
     HAS_GENAI = False
 
 
+def _split_into_sentences(whisper_words: list[dict]) -> list[dict]:
+    """Kelompokkan kata Whisper menjadi kalimat utuh berdasarkan tanda baca akhir."""
+    sentences = []
+    cur_words = []
+    for w in whisper_words:
+        cur_words.append(w)
+        tok = str(w.get("word", "")).strip()
+        if tok.endswith((".", "!", "?")):
+            sentences.append({
+                "start": float(cur_words[0]["start"]),
+                "end": float(cur_words[-1]["end"]),
+                "text": " ".join(x["word"].strip() for x in cur_words),
+            })
+            cur_words = []
+    if cur_words:
+        sentences.append({
+            "start": float(cur_words[0]["start"]),
+            "end": float(cur_words[-1]["end"]),
+            "text": " ".join(x["word"].strip() for x in cur_words),
+        })
+    return sentences
+
+
+def _trim_clean(text: str, max_len: int = 68) -> str:
+    if len(text) <= max_len:
+        return text
+    cut = text[:max_len].rsplit(" ", 1)[0].rstrip(",.;:")
+    return cut + "..."
+
+
 def _build_smart_modular_fallback(
     whisper_words: list[dict],
     available_brolls: list[str],
     topic_context: str,
     plan_hints: dict | None = None,
 ) -> list[dict]:
+    """Fallback berbasis kalimat utuh dengan 10 komponen modular tanpa duplikasi."""
     dur = round(float(whisper_words[-1]["end"]), 3) if whisper_words else 40.0
     n_brolls = max(1, len(available_brolls))
     hints = plan_hints or {}
     hook_lines = hints.get("hook_lines") or [topic_context.upper(), "BACA TANDA ALAM"]
     cta_text = hints.get("cta_text") or "Cek perlengkapan di keranjang kiri bawah"
 
-    n_seg = min(max(3, len(available_brolls)), 9)
-    seg_dur = dur / n_seg
-    scenes = []
+    sentences = _split_into_sentences(whisper_words)
+    if not sentences:
+        sentences = [{"start": 0.0, "end": dur, "text": topic_context}]
 
-    for i in range(n_seg):
-        s_t = round(i * seg_dur, 3)
-        e_t = round(dur if i == n_seg - 1 else (i + 1) * seg_dur, 3)
+    scenes = []
+    used_components = set()
+
+    for i, sent in enumerate(sentences):
+        s_t = round(0.0 if i == 0 else sentences[i - 1]["end"], 3)
+        e_t = round(dur if i == len(sentences) - 1 else sent["end"], 3)
         b_src = available_brolls[i % n_brolls] if available_brolls else ""
         is_vid = not b_src.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
-
-        seg_words = [w["word"] for w in whisper_words if s_t <= w["start"] < e_t]
-        seg_text = " ".join(seg_words).strip()
+        seg_text = sent["text"]
         low = seg_text.lower()
 
         if i == 0:
@@ -44,12 +76,12 @@ def _build_smart_modular_fallback(
                 "sfx": {"file": "sfx/hit_deep.wav", "volume": 0.28, "delay_frames": 1},
                 "props": {
                     "badge": "PERINGATAN ALAM",
-                    "headline": hook_lines[0] if hook_lines else topic_context.upper(),
+                    "headline": hook_lines[0],
                     "subheadline": hook_lines[1] if len(hook_lines) > 1 else "Kenali tanda bahaya sebelum terlambat",
                     "bgVideoSrc": b_src,
                 },
             })
-        elif i == n_seg - 1:
+        elif i == len(sentences) - 1:
             scenes.append({
                 "id": f"scene_{i+1:02d}",
                 "component": "SoftProductSpotlight",
@@ -64,24 +96,8 @@ def _build_smart_modular_fallback(
                     "bgVideoSrc": b_src,
                 },
             })
-        elif any(k in low for k in ("tiga", "3", "persen", "%", "meter")):
-            scenes.append({
-                "id": f"scene_{i+1:02d}",
-                "component": "StatCallout",
-                "start_sec": s_t,
-                "end_sec": e_t,
-                "sfx": {"file": "sfx/hit_deep.wav", "volume": 0.22, "delay_frames": 2},
-                "props": {
-                    "kicker": "FAKTA LAPANGAN",
-                    "targetNumber": 3,
-                    "prefix": "",
-                    "suffix": " WISATAWAN",
-                    "headline": "Terseret arus air bah mendadak dari hulu",
-                    "sourceNote": topic_context,
-                    "bgVideoSrc": b_src,
-                },
-            })
-        elif any(k in low for k in ("pikukuh", "adat", "hukum", "larang", "aturan")):
+        elif "pikukuh" in low and "DocumentHighlighter" not in used_components:
+            used_components.add("DocumentHighlighter")
             scenes.append({
                 "id": f"scene_{i+1:02d}",
                 "component": "DocumentHighlighter",
@@ -97,7 +113,8 @@ def _build_smart_modular_fallback(
                     "bgVideoSrc": b_src,
                 },
             })
-        elif any(k in low for k in ("gemuruh", "peringatan", "menjauhi", "ranting")):
+        elif any(k in low for k in ("gemuruh", "peringatan", "menjauhi")) and "KineticKeywordWall" not in used_components:
+            used_components.add("KineticKeywordWall")
             scenes.append({
                 "id": f"scene_{i+1:02d}",
                 "component": "KineticKeywordWall",
@@ -109,7 +126,8 @@ def _build_smart_modular_fallback(
                     "subtext": "Tanda debit air pegunungan mulai naik drastis",
                 },
             })
-        elif any(k in low for k in ("sandal", "anti selip", "pijakan", "dry bag")):
+        elif any(k in low for k in ("sandal", "anti selip", "pijakan")) and "EditorialQuote" not in used_components:
+            used_components.add("EditorialQuote")
             scenes.append({
                 "id": f"scene_{i+1:02d}",
                 "component": "EditorialQuote",
@@ -117,7 +135,7 @@ def _build_smart_modular_fallback(
                 "end_sec": e_t,
                 "sfx": {"file": "sfx/marker_swipe.wav", "volume": 0.22, "delay_frames": 3},
                 "props": {
-                    "quote": seg_text or "Pijakan kuat di batu basah dan perlindungan barang bawaan adalah kunci keselamatan.",
+                    "quote": seg_text,
                     "author": "Sabih NU",
                     "role": "Pemandu Wisata Budaya Baduy",
                     "bgVideoSrc": b_src,
@@ -134,7 +152,7 @@ def _build_smart_modular_fallback(
                     "mediaSrc": b_src,
                     "isVideo": is_vid,
                     "locationTag": "SUNGAI CISIMEUT • KANEKES",
-                    "caption": seg_text[:72],
+                    "caption": _trim_clean(seg_text, 68),
                 },
             })
 
@@ -169,6 +187,8 @@ def _sanitize_director_scenes(scenes: list[dict], available_brolls: list[str], t
             if not props.get("mediaSrc"):
                 props["mediaSrc"] = target_broll
             props["isVideo"] = not str(props["mediaSrc"]).lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
+            if props.get("caption"):
+                props["caption"] = _trim_clean(str(props["caption"]), 68)
         elif comp in ("HookOpener", "StatCallout", "DocumentHighlighter", "TimelineProgression", "EditorialQuote", "SoftProductSpotlight"):
             if not props.get("bgVideoSrc"):
                 props["bgVideoSrc"] = target_broll
@@ -215,9 +235,10 @@ def build_director_timeline(
         "7. EditorialQuote (saat menyampaikan petuah/tips kunci keselamatan): {quote, author, role, bgVideoSrc}. "
         "8. SplitComparison (saat membandingkan dua kondisi aman vs bahaya): {topLabel, topTitle, topMediaSrc, bottomLabel, bottomTitle, bottomMediaSrc}. "
         "9. SoftProductSpotlight (wajib untuk segmen terakhir saat CTA produk/keranjang): {badge, productName, benefitLine, ctaHint, bgVideoSrc}. "
-        "ATURAN KETAT: Durasi tiap scene minimal 3.8 detik. Gunakan B-Roll BERURUTAN (broll_000 hanya untuk scene_01, lalu broll_001, broll_002, dst.). "
-        "JANGAN PERNAH mengulang broll_000 di scene ke-2+. DILARANG menggunakan FastCutBurst. "
-        "Kunci start_sec dan end_sec tepat pada batas kata whisper_words tanpa celah."
+        "ATURAN KETAT: Durasi tiap scene minimal 3.8 detik dan selaras dengan batas kalimat (tanda titik). "
+        "Gunakan B-Roll BERURUTAN (broll_000 hanya untuk scene_01, lalu broll_001, broll_002, dst.). "
+        "JANGAN PERNAH mengulang broll_000 di scene ke-2+ dan jangan menduplikasi komponen yang sama berturut-turut. "
+        "DILARANG menggunakan FastCutBurst. Kunci start_sec dan end_sec tepat pada batas kata whisper_words tanpa celah."
     )
 
     user_prompt = (
@@ -228,23 +249,28 @@ def build_director_timeline(
         f'Kembalikan JSON valid dengan kunci "total_duration_sec" ({total_dur}), "words" (array), dan "scenes" (array objek dengan id, component, start_sec, end_sec, sfx, props).'
     )
 
-    try:
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=user_prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                response_mime_type="application/json",
-                temperature=0.25,
-            ),
-        )
-        data = json.loads(response.text)
-        scenes = _sanitize_director_scenes(data.get("scenes", []), available_brolls, total_dur)
-        if not scenes:
-            raise ValueError("Scenes kosong dari Gemini")
-        print(f"[ModularDirector] Sukses! Gemini 2.5 Flash memilih komponen: {[s.get('component') for s in scenes]}")
-    except Exception as e:
-        print(f"[ModularDirector] API gagal ({str(e)[:140]}), beralih ke Smart Modular Fallback 10 Komponen")
+    scenes = None
+    for model_name in ("gemini-3-flash-preview", "gemini-3.1-flash-lite-preview"):
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    response_mime_type="application/json",
+                    temperature=0.25,
+                ),
+            )
+            data = json.loads(response.text)
+            scenes = _sanitize_director_scenes(data.get("scenes", []), available_brolls, total_dur)
+            if scenes:
+                print(f"[ModularDirector] Sukses dengan {model_name}! Komponen: {[s.get('component') for s in scenes]}")
+                break
+        except Exception as e:
+            print(f"[ModularDirector] {model_name} gagal ({str(e)[:120]})")
+
+    if not scenes:
+        print("[ModularDirector] Beralih ke Smart Modular Fallback 10 Komponen berbasis kalimat")
         scenes = _build_smart_modular_fallback(whisper_words, available_brolls, topic_context, plan_hints)
 
     return {
