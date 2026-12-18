@@ -10,6 +10,7 @@ on:
         type: choice
         options:
           - VoxBaduy
+          - VoxBaduyShort
           - VoxLong
           - VoxLongShort
           - VoxFull
@@ -50,6 +51,7 @@ jobs:
         run: |
           case "${{ inputs.composition }}" in
             VoxBaduy)      npm run render:baduy ;;
+            VoxBaduyShort) npm run render:baduy-short ;;
             VoxLong)       npm run render:long ;;
             VoxLongShort)  npm run render:long-short ;;
             VoxFull)       npm run render:full ;;
