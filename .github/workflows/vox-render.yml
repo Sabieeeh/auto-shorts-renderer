@@ -3,6 +3,11 @@ name: Vox Studio Render
 on:
   workflow_dispatch:
     inputs:
+      drive_folder:
+        description: 'Opsional: nama folder Google Drive berisi footage/foto/audio. Kosongkan kalau pakai yang sudah ter-commit.'
+        required: false
+        default: ''
+        type: string
       composition:
         description: 'Remotion composition to render'
         required: true
@@ -28,6 +33,11 @@ jobs:
   render:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+      GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+      GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+      GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,6 +51,12 @@ jobs:
 
       - name: Install FFmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Fetch assets from Drive
+        if: ${{ inputs.drive_folder != '' }}
+        run: |
+          python3 -m pip install --quiet google-api-python-client google-auth google-auth-oauthlib google-auth-httplib2
+          python3 vox-studio/fetch-assets.py --folder "${{ inputs.drive_folder }}"
 
       - name: Install vox-studio deps
         working-directory: vox-studio
