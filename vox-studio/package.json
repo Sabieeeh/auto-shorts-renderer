@@ -11,7 +11,8 @@
     "render:full": "remotion render src/index.ts VoxFull out/full.mp4",
     "render:short": "remotion render src/index.ts VoxShort out/short.mp4",
     "render:long": "remotion render src/index.ts VoxLong out/long.mp4",
-    "render:long-short": "remotion render src/index.ts VoxLongShort out/long-short.mp4"
+    "render:long-short": "remotion render src/index.ts VoxLongShort out/long-short.mp4",
+    "render:imgdemo": "remotion render src/index.ts VoxImageDemo out/imgdemo.mp4"
   },
   "keywords": [],
   "author": "",

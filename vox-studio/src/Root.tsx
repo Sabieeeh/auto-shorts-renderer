@@ -7,6 +7,7 @@ import { VoxFull, TOTAL_LEN as FULL_TOTAL } from './scenes/VoxFull';
 import { VoxShort, TOTAL_LEN as SHORT_TOTAL } from './scenes/VoxShort';
 import { VoxLong, SCENE_LEN as LONG_SCENE_LEN } from './scenes/VoxLong';
 import { VoxLongShort } from './scenes/VoxLongShort';
+import { VoxImageDemo } from './scenes/VoxImageDemo';
 import { INTRO_LEN } from './scenes/IntroBumper';
 import { OUTRO_LEN } from './scenes/OutroSting';
 
@@ -20,6 +21,7 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="VoxShort" component={VoxShort} durationInFrames={SHORT_TOTAL} fps={30} width={1080} height={1920} />
       <Composition id="VoxLong" component={VoxLong} durationInFrames={longTotal} fps={30} width={1920} height={1080} />
       <Composition id="VoxLongShort" component={VoxLongShort} durationInFrames={longTotal} fps={30} width={1080} height={1920} />
+      <Composition id="VoxImageDemo" component={VoxImageDemo} durationInFrames={300} fps={30} width={1920} height={1080} />
     </>
   );
 };
