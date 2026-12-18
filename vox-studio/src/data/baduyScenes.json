@@ -1,0 +1,30 @@
+[
+  {
+    "id": "b01",
+    "headline": "MEREKA TIDAK MENOLAK",
+    "accent": "MODERNITAS",
+    "narration": "Mereka tidak menolak modernitas. Mereka menolak cara kita memandangnya.",
+    "sfx": "thud"
+  },
+  {
+    "id": "b02",
+    "headline": "KATANYA",
+    "accent": "ANTI TEKNOLOGI",
+    "narration": "Orang luar bilang Baduy anti teknologi. Itu hanya setengah benar.",
+    "sfx": "tick"
+  },
+  {
+    "id": "b03",
+    "headline": "BADUY DALAM",
+    "accent": "BADUY LUAR",
+    "narration": "Baduy Dalam menolak listrik. Baduy Luar memakainya. Batasnya adat.",
+    "sfx": "thud"
+  },
+  {
+    "id": "b04",
+    "headline": "PERTANYAANNYA BUKAN",
+    "accent": "KENAPA MENOLAK",
+    "narration": "Pertanyaannya bukan kenapa mereka menolak. Tapi apa yang kita tidak lihat.",
+    "sfx": "thud"
+  }
+]

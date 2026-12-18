@@ -13,13 +13,15 @@
     "render:long": "remotion render src/index.ts VoxLong out/long.mp4",
     "render:long-short": "remotion render src/index.ts VoxLongShort out/long-short.mp4",
     "render:imgdemo": "remotion render src/index.ts VoxImageDemo out/imgdemo.mp4",
-    "render:footagedemo": "remotion render src/index.ts VoxFootageDemo out/footagedemo.mp4"
+    "render:footagedemo": "remotion render src/index.ts VoxFootageDemo out/footagedemo.mp4",
+    "render:baduy": "remotion render src/index.ts VoxBaduy out/baduy.mp4"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "@remotion/cli": "^4.0.550",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
