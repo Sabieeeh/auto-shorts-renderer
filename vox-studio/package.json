@@ -15,7 +15,8 @@
     "render:imgdemo": "remotion render src/index.ts VoxImageDemo out/imgdemo.mp4",
     "render:footagedemo": "remotion render src/index.ts VoxFootageDemo out/footagedemo.mp4",
     "render:baduy": "remotion render src/index.ts VoxBaduy out/baduy.mp4",
-    "render:baduy-short": "remotion render src/index.ts VoxBaduyShort out/baduy-short.mp4"
+    "render:baduy-short": "remotion render src/index.ts VoxBaduyShort out/baduy-short.mp4",
+    "render:baduy-footage-demo": "remotion render src/index.ts VoxBaduyFootageDemo out/baduy-footage-demo.mp4"
   },
   "keywords": [],
   "author": "",

@@ -11,6 +11,7 @@ import { VoxImageDemo } from './scenes/VoxImageDemo';
 import { VoxFootageDemo } from './scenes/VoxFootageDemo';
 import { VoxBaduy, BADUY_TOTAL_LEN } from './scenes/VoxBaduy';
 import { VoxBaduyShort, BADUY_SHORT_TOTAL_LEN } from './scenes/VoxBaduyShort';
+import { VoxBaduyFootageDemo, BADUY_FOOTAGE_DEMO_TOTAL } from './scenes/VoxBaduyFootageDemo';
 import { INTRO_LEN } from './scenes/IntroBumper';
 import { OUTRO_LEN } from './scenes/OutroSting';
 
@@ -28,6 +29,7 @@ export const RemotionRoot: React.FC = () => {
       <Composition id="VoxFootageDemo" component={VoxFootageDemo} durationInFrames={240} fps={30} width={1920} height={1080} />
       <Composition id="VoxBaduy" component={VoxBaduy} durationInFrames={BADUY_TOTAL_LEN} fps={30} width={1920} height={1080} />
       <Composition id="VoxBaduyShort" component={VoxBaduyShort} durationInFrames={BADUY_SHORT_TOTAL_LEN} fps={30} width={1080} height={1920} />
+      <Composition id="VoxBaduyFootageDemo" component={VoxBaduyFootageDemo} durationInFrames={BADUY_FOOTAGE_DEMO_TOTAL} fps={30} width={1920} height={1080} />
     </>
   );
 };
