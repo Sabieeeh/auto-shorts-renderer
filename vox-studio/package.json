@@ -1,0 +1,28 @@
+{
+  "name": "vox-studio",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "studio": "remotion studio src/index.ts",
+    "render:hello": "remotion render src/index.ts VoxHello out/hello.mp4",
+    "render:demo": "remotion render src/index.ts VoxDemo out/demo.mp4",
+    "render:full": "remotion render src/index.ts VoxFull out/full.mp4"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@remotion/cli": "^4.0.550",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
+    "typescript": "^7.1.2"
+  }
+}

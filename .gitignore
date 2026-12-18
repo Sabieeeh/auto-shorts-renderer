@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+
+# vox-studio (video-as-code Vox pipeline)
+vox-studio/node_modules/
+vox-studio/out/*.mp4
