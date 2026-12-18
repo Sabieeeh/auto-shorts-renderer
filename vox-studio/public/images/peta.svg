@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700">
+  <rect width="1000" height="700" fill="#2a3d2a"/>
+  <g stroke="#3d5a3d" stroke-width="2">
+    <line x1="0" y1="175" x2="1000" y2="175"/>
+    <line x1="0" y1="350" x2="1000" y2="350"/>
+    <line x1="0" y1="525" x2="1000" y2="525"/>
+    <line x1="250" y1="0" x2="250" y2="700"/>
+    <line x1="500" y1="0" x2="500" y2="700"/>
+    <line x1="750" y1="0" x2="750" y2="700"/>
+  </g>
+  <path d="M 100 100 L 300 120 L 350 280 L 180 320 Z" fill="#5a7a5a" stroke="#111" stroke-width="4"/>
+  <path d="M 400 150 L 650 180 L 700 400 L 450 420 Z" fill="#7a9a7a" stroke="#111" stroke-width="4"/>
+  <path d="M 750 250 L 900 280 L 920 480 L 770 500 Z" fill="#5a7a5a" stroke="#111" stroke-width="4"/>
+  <path d="M 200 400 L 400 420 L 420 620 L 240 600 Z" fill="#7a9a7a" stroke="#111" stroke-width="4"/>
+  <path d="M 400 150 L 650 180 L 700 400 L 450 420 Z" fill="none" stroke="#c8321e" stroke-width="6" stroke-dasharray="12 8"/>
+  <text x="500" y="300" font-family="Courier New" font-size="48" font-weight="900" fill="#c8321e" text-anchor="middle">DISTRICT 7</text>
+  <text x="500" y="55" font-family="Courier New" font-size="28" font-weight="700" fill="#e8e0cc" text-anchor="middle">FIG. 1 — REDISTRICTED</text>
+</svg>

@@ -1,0 +1,14 @@
+[
+  { "id": "s01", "headline": "EVERY MAP", "accent": "IS AN ARGUMENT", "narration": "Every map is an argument. Someone drew it.", "sfx": "thud" },
+  { "id": "s02", "headline": "WHAT IF", "accent": "THE LINES MOVED?", "narration": "What if the lines were moved to change the answer?", "sfx": "thud" },
+  { "id": "s03", "headline": "12 YEARS", "accent": "47% → 89%", "narration": "Twelve years of data. Trust rose: forty-seven to eighty-nine percent.", "sfx": "tick" },
+  { "id": "s04", "headline": "ON THE GROUND", "accent": "NO MATCH", "narration": "But on the ground, the numbers didn't match.", "sfx": "thud" },
+  { "id": "s05", "headline": "NOT THE DATA", "accent": "THE BORDER", "narration": "The problem wasn't the data. It was the border.", "sfx": "tick" },
+  { "id": "s06", "headline": "MOVE 2 MILES", "accent": "5 FLIP", "narration": "Move one line two miles. Five districts flip.", "sfx": "thud" },
+  { "id": "s07", "headline": "PROJECTION", "accent": "STRATEGY", "narration": "Projection is math. Redistricting is strategy.", "sfx": "tick" },
+  { "id": "s08", "headline": "SAME THING", "accent": "POWER", "narration": "Both are drawing the same thing: power.", "sfx": "thud" },
+  { "id": "s09", "headline": "ZOOM IN", "accent": "DISAPPEARS", "narration": "Zoom in. The neighborhood disappears.", "sfx": "tick" },
+  { "id": "s10", "headline": "ZOOM OUT", "accent": "LOOKS NATURAL", "narration": "Zoom out. The pattern looks natural.", "sfx": "tick" },
+  { "id": "s11", "headline": "SCALE = SIGHT", "accent": "CHOICE = COUNT", "narration": "Scale decides what you see. Choice decides what you count.", "sfx": "thud" },
+  { "id": "s12", "headline": "WHO DRAWS", "accent": "THE LINES?", "narration": "Never about the data. It's about who draws the lines.", "sfx": "thud" }
+]

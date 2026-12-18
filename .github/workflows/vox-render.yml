@@ -1,0 +1,77 @@
+name: Vox Studio Render
+
+on:
+  workflow_dispatch:
+    inputs:
+      composition:
+        description: 'Remotion composition to render'
+        required: true
+        default: 'VoxBaduy'
+        type: choice
+        options:
+          - VoxBaduy
+          - VoxLong
+          - VoxLongShort
+          - VoxFull
+          - VoxShort
+          - VoxImageDemo
+          - VoxFootageDemo
+          - VoxHello
+          - VoxDemo
+
+concurrency:
+  group: vox-render-${{ inputs.composition }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: vox-studio/package-lock.json
+
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install vox-studio deps
+        working-directory: vox-studio
+        run: npm ci
+
+      - name: Render ${{ inputs.composition }}
+        working-directory: vox-studio
+        run: |
+          case "${{ inputs.composition }}" in
+            VoxBaduy)      npm run render:baduy ;;
+            VoxLong)       npm run render:long ;;
+            VoxLongShort)  npm run render:long-short ;;
+            VoxFull)       npm run render:full ;;
+            VoxShort)      npm run render:short ;;
+            VoxImageDemo)  npm run render:imgdemo ;;
+            VoxFootageDemo) npm run render:footagedemo ;;
+            VoxHello)      npm run render:hello ;;
+            VoxDemo)       npm run render:demo ;;
+            *) echo "Unknown composition"; exit 1 ;;
+          esac
+
+      - name: Verify output
+        working-directory: vox-studio
+        run: |
+          ls -lh out/*.mp4
+          ffprobe -v error -show_entries format=duration,size \
+            -show_entries stream=codec_type,codec_name,width,height \
+            -of default=noprint_wrappers=1 out/*.mp4
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vox-${{ inputs.composition }}-${{ github.run_id }}
+          path: vox-studio/out/*.mp4
+          retention-days: 14

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700">
+  <rect width="1000" height="700" fill="#f4efe1"/>
+  <rect x="60" y="60" width="880" height="580" fill="none" stroke="#111" stroke-width="2"/>
+  <text x="100" y="120" font-family="Courier New" font-size="32" font-weight="900" fill="#111">REPORT — SECTION 4</text>
+  <line x1="100" y1="150" x2="900" y2="150" stroke="#111" stroke-width="1"/>
+  <g font-family="Courier New" font-size="20" fill="#444">
+    <text x="100" y="200">The following analysis was conducted over a twelve-year</text>
+    <text x="100" y="230">period using census data, precinct-level returns, and</text>
+    <text x="100" y="260">geospatial modeling. Results indicate significant...</text>
+    <text x="100" y="310">Methodology: stratified sampling of 47 districts with</text>
+    <text x="100" y="340">an estimated margin of error of ±2.3 percentage points.</text>
+  </g>
+  <rect x="80" y="390" width="840" height="70" fill="#e8c547" opacity="0.7"/>
+  <text x="100" y="435" font-family="Courier New" font-size="24" font-weight="900" fill="#111">47% → 89% TRUST GAP (12 YRS)</text>
+  <text x="100" y="490" font-family="Courier New" font-size="20" fill="#444">Confidence intervals overlapped significantly in the</text>
+  <text x="100" y="520" font-family="Courier New" font-size="20" fill="#444">southern districts but diverged sharply in the north.</text>
+  <text x="100" y="605" font-family="Courier New" font-size="16" font-weight="700" fill="#c8321e">[ CLASSIFIED ]</text>
+</svg>

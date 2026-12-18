@@ -1,0 +1,35 @@
+{
+  "name": "vox-studio",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "studio": "remotion studio src/index.ts",
+    "render:hello": "remotion render src/index.ts VoxHello out/hello.mp4",
+    "render:demo": "remotion render src/index.ts VoxDemo out/demo.mp4",
+    "render:full": "remotion render src/index.ts VoxFull out/full.mp4",
+    "render:short": "remotion render src/index.ts VoxShort out/short.mp4",
+    "render:long": "remotion render src/index.ts VoxLong out/long.mp4",
+    "render:long-short": "remotion render src/index.ts VoxLongShort out/long-short.mp4",
+    "render:imgdemo": "remotion render src/index.ts VoxImageDemo out/imgdemo.mp4",
+    "render:footagedemo": "remotion render src/index.ts VoxFootageDemo out/footagedemo.mp4",
+    "render:baduy": "remotion render src/index.ts VoxBaduy out/baduy.mp4"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@google/genai": "^3.12.0",
+    "@remotion/cli": "^4.0.550",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
+    "typescript": "^7.1.2"
+  }
+}

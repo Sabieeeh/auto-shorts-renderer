@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700">
+  <defs>
+    <pattern id="noise" width="20" height="20" patternUnits="userSpaceOnUse">
+      <rect width="20" height="20" fill="#3a3a3a"/>
+      <circle cx="5" cy="5" r="1" fill="#555"/>
+      <circle cx="15" cy="15" r="1" fill="#555"/>
+    </pattern>
+  </defs>
+  <rect width="1000" height="700" fill="url(#noise)"/>
+  <rect width="1000" height="350" fill="#6a7a8a"/>
+  <rect y="350" width="1000" height="350" fill="#5a4a3a"/>
+  <g fill="#1a1a1a">
+    <rect x="100" y="250" width="120" height="350"/>
+    <rect x="240" y="180" width="100" height="420"/>
+    <rect x="360" y="220" width="150" height="380"/>
+    <rect x="540" y="150" width="130" height="450"/>
+    <rect x="700" y="280" width="140" height="320"/>
+    <rect x="860" y="200" width="100" height="400"/>
+  </g>
+  <g fill="#e8c547">
+    <rect x="120" y="270" width="20" height="30"/>
+    <rect x="160" y="270" width="20" height="30"/>
+    <rect x="120" y="320" width="20" height="30"/>
+    <rect x="260" y="200" width="20" height="30"/>
+    <rect x="300" y="200" width="20" height="30"/>
+    <rect x="400" y="250" width="20" height="30"/>
+    <rect x="440" y="250" width="20" height="30"/>
+    <rect x="570" y="170" width="20" height="30"/>
+    <rect x="610" y="170" width="20" height="30"/>
+  </g>
+  <text x="500" y="55" font-family="Courier New" font-size="28" font-weight="900" fill="#e8e0cc" text-anchor="middle">CITY HALL — 1948</text>
+</svg>
