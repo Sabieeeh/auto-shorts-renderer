@@ -8,7 +8,8 @@
     "studio": "remotion studio src/index.ts",
     "render:hello": "remotion render src/index.ts VoxHello out/hello.mp4",
     "render:demo": "remotion render src/index.ts VoxDemo out/demo.mp4",
-    "render:full": "remotion render src/index.ts VoxFull out/full.mp4"
+    "render:full": "remotion render src/index.ts VoxFull out/full.mp4",
+    "render:short": "remotion render src/index.ts VoxShort out/short.mp4"
   },
   "keywords": [],
   "author": "",
