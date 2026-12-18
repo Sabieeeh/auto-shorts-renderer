@@ -6,8 +6,11 @@ import { VoxBoil } from '../vox/VoxBoil';
 import { VoxSfx } from '../vox/VoxSfx';
 import { VoxCard } from '../vox/VoxCard';
 import { useStepped } from '../vox/useStepped';
+import { IntroBumper, INTRO_LEN } from './IntroBumper';
+import { OutroSting, OUTRO_LEN } from './OutroSting';
 
 const SCENE_LEN = 180;
+export const TOTAL_LEN = INTRO_LEN + SCENE_LEN * 4 + OUTRO_LEN;
 
 const HookV: React.FC = () => {
   const a = useStepped(0, 15);
@@ -86,14 +89,7 @@ const OutroV: React.FC = () => {
   return (
     <AbsoluteFill>
       <Audio src={staticFile('audio/outro.mp3')} />
-      <VoxCard
-        x={120}
-        y={420}
-        rotate={-2}
-        sfx="thud"
-        sfxAt={0}
-        style={{ opacity: a, padding: '60px 70px' }}
-      >
+      <VoxCard x={120} y={420} rotate={-2} sfx="thud" sfxAt={0} style={{ opacity: a, padding: '60px 70px' }}>
         <div style={{ fontSize: 120, fontWeight: 900, lineHeight: 1.1 }}>
           IT'S NEVER
           <br />
@@ -110,19 +106,41 @@ const OutroV: React.FC = () => {
 };
 
 export const VoxShort: React.FC = () => {
+  const hookStart = INTRO_LEN;
+  const dataStart = hookStart + SCENE_LEN;
+  const mapStart = dataStart + SCENE_LEN;
+  const outroStart = mapStart + SCENE_LEN;
+  const stingStart = outroStart + SCENE_LEN;
+
   return (
     <VoxPaper>
       <VoxBoil />
       <Audio src={staticFile('audio/music-bed.mp3')} volume={0.14} />
 
-      <VoxSfx name="whoosh" atFrame={SCENE_LEN - 8} volume={0.45} />
-      <VoxSfx name="whoosh" atFrame={SCENE_LEN * 2 - 8} volume={0.45} />
-      <VoxSfx name="whoosh" atFrame={SCENE_LEN * 3 - 8} volume={0.45} />
+      <VoxSfx name="whoosh" atFrame={hookStart - 8} volume={0.45} />
+      <VoxSfx name="whoosh" atFrame={dataStart - 8} volume={0.45} />
+      <VoxSfx name="whoosh" atFrame={mapStart - 8} volume={0.45} />
+      <VoxSfx name="whoosh" atFrame={outroStart - 8} volume={0.45} />
+      <VoxSfx name="whoosh" atFrame={stingStart - 8} volume={0.4} />
 
-      <Sequence from={0} durationInFrames={SCENE_LEN}><HookV /></Sequence>
-      <Sequence from={SCENE_LEN} durationInFrames={SCENE_LEN}><DataV /></Sequence>
-      <Sequence from={SCENE_LEN * 2} durationInFrames={SCENE_LEN}><MapV /></Sequence>
-      <Sequence from={SCENE_LEN * 3} durationInFrames={SCENE_LEN}><OutroV /></Sequence>
+      <Sequence from={0} durationInFrames={INTRO_LEN}>
+        <IntroBumper />
+      </Sequence>
+      <Sequence from={hookStart} durationInFrames={SCENE_LEN}>
+        <HookV />
+      </Sequence>
+      <Sequence from={dataStart} durationInFrames={SCENE_LEN}>
+        <DataV />
+      </Sequence>
+      <Sequence from={mapStart} durationInFrames={SCENE_LEN}>
+        <MapV />
+      </Sequence>
+      <Sequence from={outroStart} durationInFrames={SCENE_LEN}>
+        <OutroV />
+      </Sequence>
+      <Sequence from={stingStart} durationInFrames={OUTRO_LEN}>
+        <OutroSting />
+      </Sequence>
     </VoxPaper>
   );
 };
