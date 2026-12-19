@@ -4,3 +4,8 @@ __pycache__/
 # vox-studio (video-as-code Vox pipeline)
 vox-studio/node_modules/
 vox-studio/out/*.mp4
+
+# vox-studio — media per-episode (dari Drive, tidak di-commit)
+vox-studio/incoming/
+vox-studio/public/footage/
+vox-studio/public/images/

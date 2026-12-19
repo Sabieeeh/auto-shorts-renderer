@@ -1,21 +1,19 @@
 import React from 'react';
-import { AbsoluteFill, Audio, Sequence, staticFile } from 'remotion';
-import scenes from '../data/baduyScenes.json';
+import { AbsoluteFill, Audio, Sequence, Loop, staticFile } from 'remotion';
 import { BADUY } from '../vox/theme-baduy';
 import { VoxBoil } from '../vox/VoxBoil';
 import { VoxSfx } from '../vox/VoxSfx';
 import { VoxFootage } from '../vox/VoxFootage';
+import { VoxImage } from '../vox/VoxImage';
 import { useStepped } from '../vox/useStepped';
 import { IntroBumper, INTRO_LEN } from './IntroBumper';
 import { OutroSting, OUTRO_LEN } from './OutroSting';
+import {
+  BADUY_SCENES, BaduySceneType,
+  getSceneOffsets, getOutroStart, getTotalFrames,
+} from './baduyTiming';
 
-export const SCENE_LEN = 240;
-export const BADUY_SHORT_TOTAL_LEN = INTRO_LEN + 4 * SCENE_LEN + OUTRO_LEN;
-
-type Scene = {
-  id: string; headline: string; accent: string; narration: string; sfx: string;
-  footage?: string; footageCaption?: string; footageStartFrom?: number;
-};
+export const BADUY_SHORT_TOTAL_LEN = getTotalFrames();
 
 const BaduyCardV: React.FC<{
   children: React.ReactNode;
@@ -38,11 +36,41 @@ const BaduyCardV: React.FC<{
   </div>
 );
 
-const BaduySceneV: React.FC<{ scene: Scene; index: number }> = ({ scene, index }) => {
+const FootageBoxV: React.FC<{
+  scene: BaduySceneType; index: number; x: number; y: number; width: number;
+}> = ({ scene, index, x, y, width }) => {
+  const a = useStepped(0, 15);
+  const rotation = index % 2 === 0 ? -1.5 : 1.5;
+  if (scene.footageIsImage) {
+    return (
+    <VoxImage
+      src={scene.footage!}
+      x={x} y={y} width={width} rotate={rotation}
+      caption={scene.footageCaption}
+      sfx="none"
+      style={{ opacity: a }}
+    />
+  );
+  }
+  return (
+    <VoxFootage
+      src={scene.footage!}
+      x={x} y={y} width={width} rotate={rotation}
+      caption={scene.footageCaption}
+      startFrom={scene.footageStartFrom ?? 0}
+      playbackRate={scene.footagePlaybackRate}
+      sfx="none"
+      style={{ opacity: a }}
+    />
+  );
+};
+
+const BaduySceneV: React.FC<{
+  scene: BaduySceneType; index: number; sceneFrames: number;
+}> = ({ scene, index, sceneFrames }) => {
   const a = useStepped(0, 20);
   const hasFootage = Boolean(scene.footage && scene.footage.length > 0);
   const rotation = index % 2 === 0 ? -2.5 : 2.5;
-  const footageRotation = index % 2 === 0 ? -1.5 : 1.5;
   const accentColor =
     index % 3 === 0 ? BADUY.accent : index % 3 === 1 ? BADUY.accent2 : BADUY.accent3;
 
@@ -52,23 +80,21 @@ const BaduySceneV: React.FC<{ scene: Scene; index: number }> = ({ scene, index }
   const cardFontSize = hasFootage ? 58 : 82;
   const cardPadding = hasFootage ? '30px 50px' : '70px 55px';
 
+  const footageDelay = scene.footageDelayFrames ?? 0;
+  const footageEnd = scene.footageEndFrames;
+  const footageDuration = footageEnd !== undefined
+    ? Math.max(1, footageEnd - footageDelay)
+    : Math.max(1, sceneFrames - footageDelay);
+
   return (
     <AbsoluteFill>
       <Audio src={staticFile(`audio/baduy/${scene.id}.mp3`)} />
       <VoxSfx name={scene.sfx === 'thud' ? 'thud' : 'tick'} atFrame={0} volume={0.6} />
 
-      {hasFootage && (
-        <VoxFootage
-          src={scene.footage!}
-          x={footageX}
-          y={200}
-          width={footageWidth}
-          rotate={footageRotation}
-          caption={scene.footageCaption}
-          startFrom={scene.footageStartFrom ?? 0}
-          sfx="none"
-          style={{ opacity: a }}
-        />
+      {hasFootage && footageDelay < sceneFrames && (
+        <Sequence from={footageDelay} durationInFrames={footageDuration}>
+          <FootageBoxV scene={scene} index={index} x={footageX} y={200} width={footageWidth} />
+        </Sequence>
       )}
 
       <BaduyCardV x={60} y={cardY} rotate={rotation} padding={cardPadding} style={{ opacity: a }}>
@@ -101,24 +127,23 @@ const CreditCardV: React.FC = () => (
 );
 
 export const VoxBaduyShort: React.FC = () => {
-  const scenesArr = scenes as Scene[];
+  const offsets = getSceneOffsets();
+  const outroStart = getOutroStart();
   return (
     <AbsoluteFill style={{ backgroundColor: BADUY.paper, fontFamily: BADUY.fontMono, overflow: 'hidden' }}>
       <VoxBoil />
-      <Audio src={staticFile('audio/music-bed-long.mp3')} volume={0.12} />
+      <Loop durationInFrames={900}><Audio src={staticFile('audio/music-bed-long.mp3')} volume={0.12} /></Loop>
       <Sequence from={0} durationInFrames={INTRO_LEN}><IntroBumper /></Sequence>
-      {scenesArr.map((scene, i) => (
-        <Sequence key={scene.id} from={INTRO_LEN + i * SCENE_LEN} durationInFrames={SCENE_LEN}>
-          <BaduySceneV scene={scene} index={i} />
+      {BADUY_SCENES.map((scene, i) => (
+        <Sequence key={scene.id} from={offsets[i].from} durationInFrames={offsets[i].duration}>
+          <BaduySceneV scene={scene} index={i} sceneFrames={offsets[i].duration} />
         </Sequence>
       ))}
-      <Sequence from={INTRO_LEN + scenesArr.length * SCENE_LEN} durationInFrames={OUTRO_LEN}>
-        <OutroSting />
-      </Sequence>
-      {scenesArr.map((_, i) => (
-        <VoxSfx key={`whoosh-${i}`} name="whoosh" atFrame={INTRO_LEN + i * SCENE_LEN - 8} volume={0.4} />
+      <Sequence from={outroStart} durationInFrames={OUTRO_LEN}><OutroSting /></Sequence>
+      {offsets.map((o, i) => (
+        <VoxSfx key={`whoosh-${i}`} name="whoosh" atFrame={o.from - 8} volume={0.4} />
       ))}
-      <VoxSfx name="whoosh" atFrame={INTRO_LEN + scenesArr.length * SCENE_LEN - 8} volume={0.4} />
+      <VoxSfx name="whoosh" atFrame={outroStart - 8} volume={0.4} />
       <CreditCardV />
     </AbsoluteFill>
   );

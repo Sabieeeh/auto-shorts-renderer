@@ -1,0 +1,134 @@
+{
+  "folder_name": "Abanjir",
+  "plan_mode": "SHORT",
+  "plan_source": "markup",
+  "markup_tags_found": ["HOOK", "MAP", "CARD", "KINETIC", "QUOTE", "CTA"],
+  "vo_dur": 43.918167,
+  "theme": "bumi",
+  "topic": "BANJIR BEKASI",
+  "hook_lines": [
+    "BANJIR SATU METER",
+    "CARA BADUY HADAPI AIR"
+  ],
+  "cta_text": "BAGAIMANA KONDISI CUACA DAN BANJIR DI DAERAHMU?",
+  "scene_pairs": [
+    {
+      "no": 1,
+      "t0": 0.0,
+      "t1": 4.52,
+      "kalimat": "Banjir di Bekasi dan Bogor mencapai satu meter, begini cara rumah Baduy hadapi air.",
+      "klip": "01.mp4",
+      "sfx": "whoosh_heavy"
+    },
+    {
+      "no": 2,
+      "t0": 4.82,
+      "t1": 9.26,
+      "kalimat": "Setiap saya memandu tamu ke Desa Kanekes, rumah adat berdiri kokoh di lereng bukit.",
+      "klip": "02_rumah_adat_kanekes_lereng_bukit.mp4",
+      "sfx": "map_zoom"
+    },
+    {
+      "no": 3,
+      "t0": 9.72,
+      "t1": 14.56,
+      "kalimat": "Warga tidak meratakan tanah perbukitan agar aliran air hujan turun alami menuju sungai.",
+      "klip": "03_aliran_air_hujan_perbukitan_kanekes.mp4",
+      "sfx": "marker_draw"
+    },
+    {
+      "no": 4,
+      "t0": 14.9,
+      "t1": 19.5,
+      "kalimat": "Rumah panggung sulah nyanda ini ditopang batu umpak tanpa semen maupun fondasi cor.",
+      "klip": "04_pondasi_batu_umpak_sulah_nyanda.mp4",
+      "sfx": "pop"
+    },
+    {
+      "no": 5,
+      "t0": 20.02,
+      "t1": 24.9,
+      "kalimat": "Celah kolong rumah memberi ruang aliran air sekaligus menjaga permukaan tanah tetap menyerap.",
+      "klip": "05_aktivitas_warga_perkampungan_baduy_luar.mov",
+      "sfx": "none"
+    },
+    {
+      "no": 6,
+      "t0": 24.9,
+      "t1": 30.38,
+      "kalimat": "Dinding anyaman bambu serta atap rumbia membuat rumah adat tetap ringan, sejuk, dan lentur.",
+      "klip": "06_dinding_anyaman_bambu_atap_rumbia.mov",
+      "sfx": "thud"
+    },
+    {
+      "no": 7,
+      "t0": 30.56,
+      "t1": 35.02,
+      "kalimat": "Saat saya menyusuri lereng rumah panggung yang becek, tongkat trekking lipat menjaga keseimbangan.",
+      "klip": "07_wisatawan_perjalanan_pagi_baduy_luar.mov",
+      "sfx": "whoosh_fast"
+    },
+    {
+      "no": 8,
+      "t0": 35.46,
+      "t1": 39.4,
+      "kalimat": "Saya juga memakai sandal gunung anti selip agar langkah tetap kuat di tanah licin.",
+      "klip": "08.jpg",
+      "sfx": "paper"
+    },
+    {
+      "no": 9,
+      "t0": 39.8,
+      "t1": 43.8,
+      "kalimat": "Siapkan tongkat trekking lipat dan sandal gunung di ikon keranjang pojok kiri bawah.",
+      "klip": "09.Jpg",
+      "sfx": "pop"
+    }
+  ],
+  "overlays": [
+    {
+      "type": "roto_typo",
+      "trigger": "setiap saya memandu tamu",
+      "lines": ["SETIAP SAYA", "MEMANDU TAMU"],
+      "location_tag": "Desa Kanekes",
+      "alasan": "Sorotan subjek & konteks lokasi",
+      "t0": 4.82,
+      "t1": 9.06
+    },
+    {
+      "type": "floating_card",
+      "trigger": "Rumah panggung sulah nyanda ini",
+      "_from_tag": true,
+      "_tag_type": "CARD",
+      "badge": "SULAH NYANDA",
+      "value": "DITOPANG BATU UMPAK",
+      "label": "TANPA SEMEN",
+      "sfx": "pop",
+      "t0": 14.9,
+      "t1": 19.3
+    },
+    {
+      "type": "kinetic_typo",
+      "trigger": "Dinding anyaman bambu serta atap",
+      "_from_tag": true,
+      "_tag_type": "KINETIC",
+      "kicker": "ANYAMAN BAMBU",
+      "lines": ["ATAP RUMBIA", "TETAP RINGAN"],
+      "sfx": "thud",
+      "t0": 24.9,
+      "t1": 30.18
+    },
+    {
+      "type": "marker_quote",
+      "trigger": "Saya juga memakai sandal gunung",
+      "_from_tag": true,
+      "_tag_type": "QUOTE",
+      "badge": "SANDAL GUNUNG",
+      "text": "ANTI SELIP AGAR LANGKAH TETAP KUAT DI TANAH LICIN",
+      "sfx": "paper",
+      "t0": 35.46,
+      "t1": 39.26
+    }
+  ],
+  "dropped_overlays": []
+}

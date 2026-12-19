@@ -15,6 +15,7 @@ type Props = {
   sfxAt?: number;
   startFrom?: number;
   muted?: boolean;
+  playbackRate?: number;
   boil?: boolean;
   style?: React.CSSProperties;
 };
@@ -31,6 +32,7 @@ export const VoxFootage: React.FC<Props> = ({
   sfxAt = 0,
   startFrom = 0,
   muted = true,
+  playbackRate,
   boil = true,
   style,
 }) => (
@@ -60,6 +62,7 @@ export const VoxFootage: React.FC<Props> = ({
           src={staticFile(`footage/${src}`)}
           startFrom={startFrom}
           muted={muted}
+          playbackRate={playbackRate}
           style={{
             display: 'block',
             width,

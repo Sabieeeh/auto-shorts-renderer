@@ -1,19 +1,27 @@
 import React from 'react';
 import { AbsoluteFill, Audio, Sequence, staticFile } from 'remotion';
-import scenesData from '../data/baduyScenes.json';
 import { BADUY } from '../vox/theme-baduy';
 import { VoxBoil } from '../vox/VoxBoil';
 import { VoxSfx } from '../vox/VoxSfx';
 import { IntroBumper, INTRO_LEN } from './IntroBumper';
 import { OutroSting, OUTRO_LEN } from './OutroSting';
-import { BaduyScene, BaduySceneType } from './VoxBaduy';
+import { BaduyScene } from './VoxBaduy';
+import {
+  BADUY_SCENES, BaduySceneType,
+  getSceneOffsets, getOutroStart, getTotalFrames,
+} from './baduyTiming';
 
-export const SCENE_LEN = 240;
-export const BADUY_FOOTAGE_DEMO_TOTAL = INTRO_LEN + 4 * SCENE_LEN + OUTRO_LEN;
+export const BADUY_FOOTAGE_DEMO_TOTAL = getTotalFrames();
 
-const demoScenes: BaduySceneType[] = (scenesData as BaduySceneType[]).map((s) => {
-  if (s.id === 'b01') return { ...s, footage: 'test1.mp4', footageCaption: 'RAW FOOTAGE TEST', footageStartFrom: 0 };
-  if (s.id === 'b03') return { ...s, footage: 'test2.mp4', footageCaption: 'TRIM FROM 00:01', footageStartFrom: 30 };
+const demoScenes: BaduySceneType[] = BADUY_SCENES.map((s) => {
+  if (s.id === 'b01') return {
+    ...s, footage: 'test1.mp4', footageCaption: 'RAW FOOTAGE TEST',
+    footageStartFrom: 0, footageDelayFrames: 0,
+  };
+  if (s.id === 'b03') return {
+    ...s, footage: 'test2.mp4', footageCaption: 'DELAY 1s + TRIM 00:01',
+    footageStartFrom: 30, footageDelayFrames: 30,
+  };
   return s;
 });
 
@@ -36,23 +44,23 @@ const CreditCard: React.FC = () => (
 );
 
 export const VoxBaduyFootageDemo: React.FC = () => {
+  const offsets = getSceneOffsets();
+  const outroStart = getOutroStart();
   return (
     <AbsoluteFill style={{ backgroundColor: BADUY.paper, fontFamily: BADUY.fontMono, overflow: 'hidden' }}>
       <VoxBoil />
       <Audio src={staticFile('audio/music-bed-long.mp3')} volume={0.12} />
       <Sequence from={0} durationInFrames={INTRO_LEN}><IntroBumper /></Sequence>
       {demoScenes.map((scene, i) => (
-        <Sequence key={scene.id} from={INTRO_LEN + i * SCENE_LEN} durationInFrames={SCENE_LEN}>
-          <BaduyScene scene={scene} index={i} />
+        <Sequence key={scene.id} from={offsets[i].from} durationInFrames={offsets[i].duration}>
+          <BaduyScene scene={scene} index={i} sceneFrames={offsets[i].duration} />
         </Sequence>
       ))}
-      <Sequence from={INTRO_LEN + demoScenes.length * SCENE_LEN} durationInFrames={OUTRO_LEN}>
-        <OutroSting />
-      </Sequence>
-      {demoScenes.map((_, i) => (
-        <VoxSfx key={`whoosh-${i}`} name="whoosh" atFrame={INTRO_LEN + i * SCENE_LEN - 8} volume={0.4} />
+      <Sequence from={outroStart} durationInFrames={OUTRO_LEN}><OutroSting /></Sequence>
+      {offsets.map((o, i) => (
+        <VoxSfx key={`whoosh-${i}`} name="whoosh" atFrame={o.from - 8} volume={0.4} />
       ))}
-      <VoxSfx name="whoosh" atFrame={INTRO_LEN + demoScenes.length * SCENE_LEN - 8} volume={0.4} />
+      <VoxSfx name="whoosh" atFrame={outroStart - 8} volume={0.4} />
       <CreditCard />
     </AbsoluteFill>
   );

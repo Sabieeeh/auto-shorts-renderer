@@ -68,3 +68,5 @@ try {
   console.error('✗ ERROR:', e?.message || e);
   process.exit(1);
 }
+
+execSync('node scripts/measure-audio.mjs', { stdio: 'inherit' });

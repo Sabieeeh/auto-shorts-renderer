@@ -1,50 +1,146 @@
 [
   {
     "id": "b01",
-    "headline": "MEREKA TIDAK MENOLAK",
-    "accent": "MODERNITAS",
-    "narration": "Mereka tidak menolak modernitas. Mereka menolak cara kita memandangnya.",
-    "sfx": "thud",
+    "headline": "BANJIR SATU METER",
+    "accent": "CARA BADUY HADAPI AIR",
+    "narration": "Banjir di Bekasi dan Bogor mencapai satu meter, begini cara rumah Baduy hadapi air.",
+    "sfx": "whoosh",
     "footage": "01.mp4",
-    "footageCaption": "01.MP4 — SMOKE TEST DRIVE ABANJIR",
+    "footageIsImage": false,
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
     "sceneExtraFrames": 0
   },
   {
     "id": "b02",
-    "headline": "KATANYA",
-    "accent": "ANTI TEKNOLOGI",
-    "narration": "Orang luar bilang Baduy anti teknologi. Itu hanya setengah benar.",
+    "headline": "SETIAP SAYA",
+    "accent": "MEMANDU TAMU",
+    "narration": "Setiap saya memandu tamu ke Desa Kanekes, rumah adat berdiri kokoh di lereng bukit.",
     "sfx": "tick",
-    "footage": "",
-    "footageCaption": "",
+    "overlay": {
+      "type": "chapter",
+      "kicker": "Desa Kanekes",
+      "lines": [
+        "SETIAP SAYA",
+        "MEMANDU TAMU"
+      ],
+      "text": "SETIAP SAYA MEMANDU TAMU"
+    },
+    "footage": "02_rumah_adat_kanekes_lereng_bukit.mp4",
+    "footageIsImage": false,
+    "footageCaption": "DESA KANEKES",
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
-    "sceneExtraFrames": 0
+    "sceneExtraFrames": 45
   },
   {
     "id": "b03",
-    "headline": "BADUY DALAM",
-    "accent": "BADUY LUAR",
-    "narration": "Baduy Dalam menolak listrik. Baduy Luar memakainya. Batasnya adat.",
-    "sfx": "thud",
-    "footage": "",
-    "footageCaption": "",
+    "headline": "WARGA TIDAK MERATAKAN",
+    "accent": "TANAH PERBUKITAN",
+    "narration": "Warga tidak meratakan tanah perbukitan agar aliran air hujan turun alami menuju sungai.",
+    "sfx": "tick",
+    "footage": "03_aliran_air_hujan_perbukitan_kanekes.mp4",
+    "footageIsImage": false,
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
     "sceneExtraFrames": 0
   },
   {
     "id": "b04",
-    "headline": "PERTANYAANNYA BUKAN",
-    "accent": "KENAPA MENOLAK",
-    "narration": "Pertanyaannya bukan kenapa mereka menolak. Tapi apa yang kita tidak lihat.",
-    "sfx": "thud",
-    "footage": "",
-    "footageCaption": "",
+    "headline": "SULAH NYANDA",
+    "accent": "DITOPANG BATU UMPAK",
+    "narration": "Rumah panggung sulah nyanda ini ditopang batu umpak tanpa semen maupun fondasi cor.",
+    "sfx": "tick",
+    "overlay": {
+      "type": "callout",
+      "badge": "SULAH NYANDA",
+      "value": "DITOPANG BATU UMPAK",
+      "label": "TANPA SEMEN",
+      "text": "SULAH NYANDA — DITOPANG BATU UMPAK — TANPA SEMEN"
+    },
+    "footage": "04_pondasi_batu_umpak_sulah_nyanda.mp4",
+    "footageIsImage": false,
+    "footageCaption": "SULAH NYANDA",
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
     "sceneExtraFrames": 45
+  },
+  {
+    "id": "b05",
+    "headline": "CELAH KOLONG RUMAH",
+    "accent": "MEMBERI RUANG",
+    "narration": "Celah kolong rumah memberi ruang aliran air sekaligus menjaga permukaan tanah tetap menyerap.",
+    "sfx": "none",
+    "footage": "05_aktivitas_warga_perkampungan_baduy_luar.mov",
+    "footageIsImage": false,
+    "footageStartFrom": 0,
+    "footageDelayFrames": 0,
+    "sceneExtraFrames": 0,
+    "footagePlaybackRate": 0.94
+  },
+  {
+    "id": "b06",
+    "headline": "ATAP RUMBIA",
+    "accent": "TETAP RINGAN",
+    "narration": "Dinding anyaman bambu serta atap rumbia membuat rumah adat tetap ringan, sejuk, dan lentur.",
+    "sfx": "thud",
+    "overlay": {
+      "type": "chapter",
+      "kicker": "ANYAMAN BAMBU",
+      "lines": [
+        "ATAP RUMBIA",
+        "TETAP RINGAN"
+      ],
+      "text": "ATAP RUMBIA TETAP RINGAN"
+    },
+    "footage": "06_dinding_anyaman_bambu_atap_rumbia.mov",
+    "footageIsImage": false,
+    "footageCaption": "ANYAMAN BAMBU",
+    "footageStartFrom": 0,
+    "footageDelayFrames": 0,
+    "sceneExtraFrames": 45
+  },
+  {
+    "id": "b07",
+    "headline": "SAAT SAYA MENYUSURI",
+    "accent": "LERENG RUMAH",
+    "narration": "Saat saya menyusuri lereng rumah panggung yang becek, tongkat trekking lipat menjaga keseimbangan.",
+    "sfx": "whoosh",
+    "footage": "07_wisatawan_perjalanan_pagi_baduy_luar.mov",
+    "footageIsImage": false,
+    "footageStartFrom": 0,
+    "footageDelayFrames": 0,
+    "sceneExtraFrames": 0,
+    "footagePlaybackRate": 0.58
+  },
+  {
+    "id": "b08",
+    "headline": "SANDAL GUNUNG",
+    "accent": "ANTI SELIP AGAR",
+    "narration": "Saya juga memakai sandal gunung anti selip agar langkah tetap kuat di tanah licin.",
+    "sfx": "tick",
+    "overlay": {
+      "type": "stamp",
+      "badge": "SANDAL GUNUNG",
+      "text": "SANDAL GUNUNG: ANTI SELIP AGAR LANGKAH TETAP KUAT DI TANAH LICIN"
+    },
+    "footage": "08.jpg",
+    "footageIsImage": true,
+    "footageCaption": "SANDAL GUNUNG",
+    "footageStartFrom": 0,
+    "footageDelayFrames": 0,
+    "sceneExtraFrames": 45
+  },
+  {
+    "id": "b09",
+    "headline": "SIAPKAN DI",
+    "accent": "KERANJANG KIRI BAWAH",
+    "narration": "Siapkan tongkat trekking lipat dan sandal gunung di ikon keranjang pojok kiri bawah.",
+    "sfx": "tick",
+    "footage": "09.Jpg",
+    "footageIsImage": true,
+    "footageStartFrom": 0,
+    "footageDelayFrames": 0,
+    "sceneExtraFrames": 60
   }
 ]
