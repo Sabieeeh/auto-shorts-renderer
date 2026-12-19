@@ -14,6 +14,7 @@ export type BaduySceneType = {
   accent: string;
   narration: string;
   sfx: string;
+  illustration?: string;
   footage?: string;
   footageIsImage?: boolean;
   footageCaption?: string;

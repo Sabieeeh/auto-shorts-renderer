@@ -5,6 +5,8 @@ import { VoxBoil } from '../vox/VoxBoil';
 import { VoxSfx } from '../vox/VoxSfx';
 import { VoxFootage } from '../vox/VoxFootage';
 import { VoxOverlay } from '../vox/VoxOverlay';
+import { VoxIllustration } from '../vox/VoxIllustration';
+import { VoxMotionGraphic } from '../vox/VoxMotionGraphic';
 import { VoxImage } from '../vox/VoxImage';
 import { useStepped } from '../vox/useStepped';
 import { IntroBumper, INTRO_LEN } from './IntroBumper';
@@ -92,6 +94,14 @@ export const BaduyScene: React.FC<{
       <Audio src={staticFile(`audio/baduy/${scene.id}.mp3`)} />
       <VoxSfx name={scene.sfx === 'thud' ? 'thud' : 'tick'} atFrame={0} volume={0.6} />
 
+      {scene.illustration && (
+        <VoxIllustration
+          src={scene.illustration}
+          corner={scene.overlay?.type === 'stamp' ? 'tl' : 'tr'}
+          isShort={false}
+        />
+      )}
+
       {hasFootage && footageDelay < sceneFrames && (
         <Sequence from={footageDelay} durationInFrames={footageDuration}>
           <FootageBox scene={scene} index={index} x={footageX} y={80} width={footageWidth} />
@@ -108,7 +118,10 @@ export const BaduyScene: React.FC<{
           {scene.overlay && (
         <VoxOverlay overlay={scene.overlay} index={index + 1} isShort={false} delayFrames={18} />
       )}
-    </AbsoluteFill>
+          {scene.motionGraphic && (
+        <VoxMotionGraphic config={scene.motionGraphic} isShort={false} delayFrames={30} bottomOffset={scene.overlay?.type === 'callout' ? 380 : undefined} />
+      )}
+</AbsoluteFill>
   );
 };
 

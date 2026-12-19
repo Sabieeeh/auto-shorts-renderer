@@ -9,7 +9,17 @@
     "footageIsImage": false,
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
-    "sceneExtraFrames": 0
+    "sceneExtraFrames": 0,
+    "motionGraphic": {
+      "type": "statBig",
+      "value": "1 M",
+      "label": "BANJIR BEKASI"
+    },
+    "illustration": "banjir",
+    "overlay": {
+      "type": "chapter",
+      "kicker": "DUA KOTA TERENDAM"
+    }
   },
   {
     "id": "b02",
@@ -31,7 +41,12 @@
     "footageCaption": "DESA KANEKES",
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
-    "sceneExtraFrames": 45
+    "sceneExtraFrames": 45,
+    "motionGraphic": {
+      "type": "quote",
+      "text": "RUMAH ADAT DI LERENG BUKIT"
+    },
+    "illustration": "rumah-adat"
   },
   {
     "id": "b03",
@@ -43,7 +58,16 @@
     "footageIsImage": false,
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
-    "sceneExtraFrames": 0
+    "sceneExtraFrames": 0,
+    "motionGraphic": {
+      "type": "quote",
+      "text": "ALIRAN AIR ALAMI KE SUNGAI"
+    },
+    "illustration": "lereng",
+    "overlay": {
+      "type": "chapter",
+      "kicker": "TANPA PERATAAN TANAH"
+    }
   },
   {
     "id": "b04",
@@ -63,7 +87,13 @@
     "footageCaption": "SULAH NYANDA",
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
-    "sceneExtraFrames": 45
+    "sceneExtraFrames": 45,
+    "motionGraphic": {
+      "type": "statBig",
+      "value": "0",
+      "label": "FONDASI COR"
+    },
+    "illustration": "batu-umpak"
   },
   {
     "id": "b05",
@@ -76,7 +106,16 @@
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
     "sceneExtraFrames": 0,
-    "footagePlaybackRate": 0.94
+    "footagePlaybackRate": 0.94,
+    "motionGraphic": {
+      "type": "quote",
+      "text": "CELAH KOLONG = RESAPAN AIR"
+    },
+    "illustration": "kolong",
+    "overlay": {
+      "type": "chapter",
+      "kicker": "RUANG UNTUK AIR"
+    }
   },
   {
     "id": "b06",
@@ -98,7 +137,12 @@
     "footageCaption": "ANYAMAN BAMBU",
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
-    "sceneExtraFrames": 45
+    "sceneExtraFrames": 45,
+    "motionGraphic": {
+      "type": "quote",
+      "text": "RINGAN · SEJUK · LENTUR"
+    },
+    "illustration": "atap-rumbia"
   },
   {
     "id": "b07",
@@ -111,7 +155,16 @@
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
     "sceneExtraFrames": 0,
-    "footagePlaybackRate": 0.58
+    "footagePlaybackRate": 0.58,
+    "motionGraphic": {
+      "type": "quote",
+      "text": "TONGKAT TREKKING LIPAT"
+    },
+    "illustration": "jalan-setapak",
+    "overlay": {
+      "type": "chapter",
+      "kicker": "JALAN SETAPAK LICIN"
+    }
   },
   {
     "id": "b08",
@@ -129,7 +182,14 @@
     "footageCaption": "SANDAL GUNUNG",
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
-    "sceneExtraFrames": 45
+    "sceneExtraFrames": 45,
+    "motionGraphic": {
+      "type": "progress",
+      "from": 0,
+      "to": 100,
+      "label": "GRIP DI TANAH LICIN"
+    },
+    "illustration": "sandal"
   },
   {
     "id": "b09",
@@ -141,6 +201,11 @@
     "footageIsImage": true,
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
-    "sceneExtraFrames": 60
+    "sceneExtraFrames": 60,
+    "motionGraphic": {
+      "type": "quote",
+      "text": "IKON KERANJANG KIRI BAWAH"
+    },
+    "illustration": "keranjang"
   }
 ]
