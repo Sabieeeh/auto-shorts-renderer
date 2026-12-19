@@ -5,9 +5,11 @@
     "accent": "MODERNITAS",
     "narration": "Mereka tidak menolak modernitas. Mereka menolak cara kita memandangnya.",
     "sfx": "thud",
-    "footage": "",
-    "footageCaption": "",
-    "footageStartFrom": 0
+    "footage": "01.mp4",
+    "footageCaption": "01.MP4 — SMOKE TEST DRIVE ABANJIR",
+    "footageStartFrom": 0,
+    "footageDelayFrames": 0,
+    "sceneExtraFrames": 0
   },
   {
     "id": "b02",
@@ -17,7 +19,9 @@
     "sfx": "tick",
     "footage": "",
     "footageCaption": "",
-    "footageStartFrom": 0
+    "footageStartFrom": 0,
+    "footageDelayFrames": 0,
+    "sceneExtraFrames": 0
   },
   {
     "id": "b03",
@@ -27,7 +31,9 @@
     "sfx": "thud",
     "footage": "",
     "footageCaption": "",
-    "footageStartFrom": 0
+    "footageStartFrom": 0,
+    "footageDelayFrames": 0,
+    "sceneExtraFrames": 0
   },
   {
     "id": "b04",
@@ -37,6 +43,8 @@
     "sfx": "thud",
     "footage": "",
     "footageCaption": "",
-    "footageStartFrom": 0
+    "footageStartFrom": 0,
+    "footageDelayFrames": 0,
+    "sceneExtraFrames": 45
   }
 ]
