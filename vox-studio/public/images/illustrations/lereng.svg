@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <rect width="200" height="200" fill="#e8e0cc"/>
+  <path d="M0 180 L80 60 L200 60 L200 180 Z" fill="#e8e0cc" stroke="#1a1410" stroke-width="6"/>
+  <line x1="80" y1="60" x2="200" y2="60" stroke="#1a1410" stroke-width="4" stroke-dasharray="6 6"/>
+  <path d="M80 80 Q100 110 70 140 Q40 170 60 180" fill="none" stroke="#2c4863" stroke-width="7"/>
+  <polyline points="50,175 60,180 70,175" fill="none" stroke="#2c4863" stroke-width="6"/>
+  <circle cx="35" cy="50" r="18" fill="#d4a017" stroke="#1a1410" stroke-width="4"/>
+</svg>

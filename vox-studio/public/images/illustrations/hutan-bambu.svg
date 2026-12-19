@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <rect width="200" height="200" fill="#e8e0cc"/>
+  <line x1="55" y1="20" x2="55" y2="190" stroke="#2c4863" stroke-width="16"/>
+  <line x1="100" y1="20" x2="100" y2="190" stroke="#2c4863" stroke-width="16"/>
+  <line x1="145" y1="20" x2="145" y2="190" stroke="#2c4863" stroke-width="16"/>
+  <line x1="42" y1="60" x2="68" y2="60" stroke="#1a1410" stroke-width="4"/>
+  <line x1="42" y1="110" x2="68" y2="110" stroke="#1a1410" stroke-width="4"/>
+  <line x1="42" y1="160" x2="68" y2="160" stroke="#1a1410" stroke-width="4"/>
+  <line x1="87" y1="60" x2="113" y2="60" stroke="#1a1410" stroke-width="4"/>
+  <line x1="87" y1="110" x2="113" y2="110" stroke="#1a1410" stroke-width="4"/>
+  <line x1="87" y1="160" x2="113" y2="160" stroke="#1a1410" stroke-width="4"/>
+  <line x1="132" y1="60" x2="158" y2="60" stroke="#1a1410" stroke-width="4"/>
+  <line x1="132" y1="110" x2="158" y2="110" stroke="#1a1410" stroke-width="4"/>
+  <line x1="132" y1="160" x2="158" y2="160" stroke="#1a1410" stroke-width="4"/>
+  <path d="M55 40 Q35 30 45 18 Q65 30 55 40" fill="#d4a017" stroke="#1a1410" stroke-width="3"/>
+  <path d="M100 50 Q80 40 90 28 Q110 40 100 50" fill="#d4a017" stroke="#1a1410" stroke-width="3"/>
+  <path d="M145 35 Q125 25 135 12 Q155 25 145 35" fill="#d4a017" stroke="#1a1410" stroke-width="3"/>
+</svg>

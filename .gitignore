@@ -8,6 +8,8 @@ vox-studio/out/*.mp4
 # vox-studio — media per-episode (dari Drive, tidak di-commit)
 vox-studio/incoming/
 vox-studio/public/footage/
-vox-studio/public/images/
+vox-studio/public/images/*
+!vox-studio/public/images/illustrations/
+!vox-studio/public/images/illustrations/**
 
 vox-studio/out/frames-*/
