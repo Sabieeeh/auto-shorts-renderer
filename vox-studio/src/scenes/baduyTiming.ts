@@ -21,6 +21,20 @@ export type BaduySceneType = {
   footagePlaybackRate?: number;
   footageDelayFrames?: number;
   footageEndFrames?: number;
+  overlay?: {
+    type: string;
+    text?: string;
+    kicker?: string;
+    lines?: string[];
+    badge?: string;
+    value?: string;
+    label?: string;
+    [k: string]: any;
+  };
+  motionGraphic?: {
+    type: string;
+    [k: string]: any;
+  };
   sceneExtraFrames?: number;
 };
 

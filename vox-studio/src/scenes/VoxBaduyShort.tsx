@@ -4,6 +4,7 @@ import { BADUY } from '../vox/theme-baduy';
 import { VoxBoil } from '../vox/VoxBoil';
 import { VoxSfx } from '../vox/VoxSfx';
 import { VoxFootage } from '../vox/VoxFootage';
+import { VoxOverlay } from '../vox/VoxOverlay';
 import { VoxImage } from '../vox/VoxImage';
 import { useStepped } from '../vox/useStepped';
 import { IntroBumper, INTRO_LEN } from './IntroBumper';
@@ -46,7 +47,7 @@ const FootageBoxV: React.FC<{
     <VoxImage
       src={scene.footage!}
       x={x} y={y} width={width} rotate={rotation}
-      caption={scene.footageCaption}
+      caption={scene.overlay ? undefined : scene.footageCaption}
       sfx="none"
       style={{ opacity: a }}
     />
@@ -56,7 +57,7 @@ const FootageBoxV: React.FC<{
     <VoxFootage
       src={scene.footage!}
       x={x} y={y} width={width} rotate={rotation}
-      caption={scene.footageCaption}
+      caption={scene.overlay ? undefined : scene.footageCaption}
       startFrom={scene.footageStartFrom ?? 0}
       playbackRate={scene.footagePlaybackRate}
       sfx="none"
@@ -104,6 +105,9 @@ const BaduySceneV: React.FC<{
           <span style={{ color: accentColor }}>{scene.accent}</span>
         </div>
       </BaduyCardV>
+          {scene.overlay && (
+        <VoxOverlay overlay={scene.overlay} index={index + 1} isShort={true} delayFrames={18} />
+      )}
     </AbsoluteFill>
   );
 };

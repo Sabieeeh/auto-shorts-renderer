@@ -9,3 +9,5 @@ vox-studio/out/*.mp4
 vox-studio/incoming/
 vox-studio/public/footage/
 vox-studio/public/images/
+
+vox-studio/out/frames-*/
