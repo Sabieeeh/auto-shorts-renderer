@@ -13,7 +13,7 @@ import { IntroBumper, INTRO_LEN } from './IntroBumper';
 import { OutroSting, OUTRO_LEN } from './OutroSting';
 import {
   BADUY_SCENES, BaduySceneType,
-  getSceneOffsets, getOutroStart, getTotalFrames,
+  getSceneOffsets, getOutroStart, getTotalFrames, getIntroLen,
 } from './baduyTiming';
 
 export const BADUY_TOTAL_LEN = getTotalFrames();
@@ -91,7 +91,7 @@ export const BaduyScene: React.FC<{
 
   return (
     <AbsoluteFill>
-      <Audio src={staticFile(`audio/baduy/${scene.id}.mp3`)} />
+      <Audio src={staticFile(`audio/baduy/${scene.id}.mp3`)} volume={0.65} />
       <VoxSfx name={scene.sfx === 'thud' ? 'thud' : 'tick'} atFrame={0} volume={0.6} />
 
       {scene.illustration && (
@@ -150,7 +150,7 @@ export const VoxBaduy: React.FC = () => {
     <AbsoluteFill style={{ backgroundColor: BADUY.paper, fontFamily: BADUY.fontMono, overflow: 'hidden' }}>
       <VoxBoil />
       <Loop durationInFrames={900}><Audio src={staticFile('audio/music-bed-long.mp3')} volume={0.12} /></Loop>
-      <Sequence from={0} durationInFrames={INTRO_LEN}><IntroBumper /></Sequence>
+      {getIntroLen() > 0 && <Sequence from={0} durationInFrames={INTRO_LEN}><IntroBumper /></Sequence>}
       {BADUY_SCENES.map((scene, i) => (
         <Sequence key={scene.id} from={offsets[i].from} durationInFrames={offsets[i].duration}>
           <BaduyScene scene={scene} index={i} sceneFrames={offsets[i].duration} />

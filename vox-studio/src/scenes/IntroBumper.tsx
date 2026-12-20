@@ -20,11 +20,11 @@ export const IntroBumper: React.FC = () => {
           textAlign: 'center',
         }}
       >
-        <div style={{ fontSize: 220, fontWeight: 900, letterSpacing: '0.12em', lineHeight: 1 }}>
-          V O X
+        <div style={{ fontSize: 140, fontWeight: 900, letterSpacing: '0.12em', lineHeight: 1 }}>
+          S A B I H
         </div>
         <div style={{ fontSize: 36, fontWeight: 700, marginTop: 20, color: VOX.inkSoft, letterSpacing: '0.2em' }}>
-          VIDEO-AS-CODE
+          BADUY · KANEKES
         </div>
       </div>
     </AbsoluteFill>

@@ -12,7 +12,7 @@
     "sceneExtraFrames": 0,
     "motionGraphic": {
       "type": "statBig",
-      "value": "1 M",
+      "value": "1 METER",
       "label": "BANJIR BEKASI"
     },
     "illustration": "banjir",
@@ -168,26 +168,24 @@
   },
   {
     "id": "b08",
-    "headline": "SANDAL GUNUNG",
-    "accent": "ANTI SELIP AGAR",
+    "headline": "SEPATU GUNUNG",
+    "accent": "PERLENGKAPAN LAPANGAN",
     "narration": "Saya juga memakai sandal gunung anti selip agar langkah tetap kuat di tanah licin.",
     "sfx": "tick",
     "overlay": {
       "type": "stamp",
-      "badge": "SANDAL GUNUNG",
-      "text": "SANDAL GUNUNG: ANTI SELIP AGAR LANGKAH TETAP KUAT DI TANAH LICIN"
+      "badge": "SEPATU GUNUNG",
+      "text": "SEPATU GUNUNG: ANTI SELIP AGAR LANGKAH TETAP KUAT DI TANAH LICIN"
     },
     "footage": "08.jpg",
     "footageIsImage": true,
-    "footageCaption": "SANDAL GUNUNG",
+    "footageCaption": "SEPATU GUNUNG",
     "footageStartFrom": 0,
     "footageDelayFrames": 0,
     "sceneExtraFrames": 45,
     "motionGraphic": {
-      "type": "progress",
-      "from": 0,
-      "to": 100,
-      "label": "GRIP DI TANAH LICIN"
+      "type": "quote",
+      "text": "PERLENGKAPAN LAPANGAN"
     },
     "illustration": "sandal"
   },

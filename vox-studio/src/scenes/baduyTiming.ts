@@ -4,6 +4,9 @@ import { INTRO_LEN } from './IntroBumper';
 import { OUTRO_LEN } from './OutroSting';
 
 export const FPS = 30;
+// Untuk Shorts: hook di detik 0 → skip intro. Set true kalau mau intro muncul.
+export const INCLUDE_INTRO = false;
+export const getIntroLen = (): number => (INCLUDE_INTRO ? INTRO_LEN : 0);
 // Jeda baseline setelah narasi: 1.5s — cukup untuk beat dokumenter, bukan dead air.
 export const SCENE_PADDING_SEC = 1.5;
 export const MIN_SCENE_FRAMES = 180;
@@ -49,7 +52,7 @@ export const getSceneFrames = (id: string): number => {
 };
 
 export const getSceneOffsets = (): { id: string; from: number; duration: number }[] => {
-  let cursor = INTRO_LEN;
+  let cursor = getIntroLen();
   return BADUY_SCENES.map((s) => {
     const duration = getSceneFrames(s.id);
     const entry = { id: s.id, from: cursor, duration };
@@ -65,4 +68,4 @@ export const getOutroStart = (): number => {
 };
 
 export const getTotalFrames = (): number =>
-  INTRO_LEN + BADUY_SCENES.reduce((sum, s) => sum + getSceneFrames(s.id), 0) + OUTRO_LEN;
+  getIntroLen() + BADUY_SCENES.reduce((sum, s) => sum + getSceneFrames(s.id), 0) + OUTRO_LEN;
