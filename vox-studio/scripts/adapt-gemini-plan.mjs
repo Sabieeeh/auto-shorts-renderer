@@ -11,6 +11,14 @@ const overlays = plan.overlays || [];
 const fullScenes = plan.scenes || [];
 const isFull = fullScenes.length > 0;
 
+// Whitelist validasi illustration & motionGraphic (Step 139)
+const ILLUS_WHITELIST = new Set([
+  'banjir', 'rumah-adat', 'lereng', 'batu-umpak', 'kolong',
+  'atap-rumbia', 'jalan-setapak', 'sandal', 'keranjang',
+  'air-sungai', 'hutan-bambu', 'tenun',
+]);
+const MG_TYPES = new Set(['counter', 'barCompare', 'statBig', 'progress', 'quote']);
+
 const IMG = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
 const VID = new Set(['.mp4', '.mov', '.webm', '.mkv', '.m4v']);
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
@@ -26,6 +34,8 @@ const sources = isFull
         klip: p.klip || '',
         sfx: p.sfx || 'none',
         t0: p.t0, t1: p.t1,
+        motionGraphic: sc.motionGraphic || sc.motion_graphic || p.motionGraphic || p.motion_graphic || null,
+        illustration: sc.illustration || p.illustration || null,
       };
     })
   : pairs.map(p => ({
@@ -36,6 +46,8 @@ const sources = isFull
       klip: p.klip || '',
       sfx: p.sfx || 'none',
       t0: p.t0, t1: p.t1,
+      motionGraphic: p.motionGraphic || p.motion_graphic || null,
+      illustration: p.illustration || null,
     }));
 
 const ovByScene = {};
@@ -135,12 +147,30 @@ const out = sources.map((s, i) => {
   if (isFull) extra = (s.skor >= 4) ? 45 : 0;
   if (i === sources.length - 1) extra = 60;
 
+  // motionGraphic: pakai dari plan + validasi tipe (fallback quote)
+  let motionGraphic = s.motionGraphic || null;
+  if (motionGraphic && !MG_TYPES.has(motionGraphic.type)) {
+    console.warn(`  ⚠ ${id}: motionGraphic type '${motionGraphic.type}' tidak dikenal → fallback quote`);
+    motionGraphic = null;
+  }
+  if (!motionGraphic) {
+    motionGraphic = { type: 'quote', text: (headline + (accent ? ' · ' + accent : '')).trim() };
+  }
+
+  // illustration: pakai dari plan + validasi whitelist
+  let illustration = s.illustration || undefined;
+  if (illustration && !ILLUS_WHITELIST.has(illustration)) {
+    console.warn(`  ⚠ ${id}: illustration '${illustration}' tidak ada di library → skip`);
+    illustration = undefined;
+  }
+
   return {
     id, headline, accent,
     narration: s.narasi,
     sfx: mapSfx(s.sfx),
-    illustration: slug(s.keyword) || undefined,
+    illustration,
     overlay: ovMapped,
+    motionGraphic,
     footage: s.klip || undefined,
     footageIsImage: isImage ? true : (isVideo ? false : undefined),
     footageCaption: caption || undefined,

@@ -1,0 +1,88 @@
+BAGIAN J — MOTION GRAPHIC & ILLUSTRATION (WAJIB di setiap plan.json)
+
+Selain field standar (narasi, keyword_cari, skor_penting, overlay), SETIAP
+elemen di array "scene_pairs" WAJIB menyertakan dua field tambahan:
+
+  "motionGraphic": { ... }   (wajib, pilih SALAH SATU dari 5 tipe)
+  "illustration": "nama"     (wajib kalau cocok, kosong "" kalau tidak)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+1. MOTION GRAPHIC — 5 tipe, pilih berdasarkan isi kalimat
+
+   a) counter — angka bergerak naik dari `from` ke `to`
+      { "type": "counter", "from": 0, "to": 400, "suffix": "THN", "label": "TAHUN BERTAHAN" }
+      prefix opsional: { "prefix": "±", ... }. Maks 8 karakter suffix/prefix, label 30 kar.
+
+   b) barCompare — 2 bar pembanding
+      { "type": "barCompare", "leftLabel": "DALAM", "leftValue": 400,
+        "rightLabel": "LUAR", "rightValue": 12000, "unit": "JIWA" }
+      Label 12 kar. max, unit 10 kar. max.
+
+   c) statBig — 1 angka besar statis
+      { "type": "statBig", "value": "1 M", "label": "BANJIR BEKASI" }
+      value 6 kar. max, label 20 kar. max.
+
+   d) progress — bar 0–100% bergerak
+      { "type": "progress", "from": 100, "to": 0, "label": "STATUS ADAT" }
+      Kalau narasi menyebut penurunan: from > to (misal 100→0).
+      Kalau peningkatan: from < to (misal 0→100).
+
+   e) quote — kutipan teks singkat (fallback kalau tidak ada angka)
+      { "type": "quote", "text": "RINGKASAN POIN PENTING" }
+      Text 45 kar. max, pakai HURUF KAPITAL, ringkas 3–5 kata.
+
+   ATURAN PEMILIHAN:
+   - Ada ANGKA spesifik di kalimat (meter, %, jumlah, tahun) → counter / statBig / barCompare / progress
+   - Kalau tidak ada angka → quote
+   - Variasi antar scene: JANGAN semua `quote`. Minimal 3 tipe berbeda dalam 1 plan
+   - Kalau narasi menyebut perbandingan 2 hal → barCompare
+   - Kalau narasi menyebut progres/turun naik → counter atau progress
+
+2. ILLUSTRATION — pilih dari 12 nama library berikut (lowercase, huruf kecil):
+
+   banjir          → air bah, banjir, genangan
+   rumah-adat      → rumah panggung Baduy, atap, struktur rumah
+   lereng          → bukit, lereng, perbukitan, hutan miring
+   batu-umpak      → pondasi, batu, tanpa semen, fondasi
+   kolong          → celah bawah rumah, kolong, resapan
+   atap-rumbia     → atap, rumbia, ijuk, alang-alang
+   jalan-setapak   → jalan sempit, trekking, jalur, setapak
+   sandal          → sandal gunung, alas kaki, anti slip
+   keranjang       → keranjang belanja, CTA, produk
+   air-sungai      → sungai, aliran air, jeram
+   hutan-bambu     → bambu, hutan, pepohonan
+   tenun           → kain tenun, motif, warna
+
+   ATURAN:
+   - Pilih berdasarkan tema visual kalimat (bukan literal — misal kalimat tentang
+     "tanah yang menyerap air" → pilih `kolong` atau `lereng`)
+   - Kalau tidak ada yang cocok → `"illustration": ""` (fallback: skip illustration)
+   - Setiap scene WAJIB punya field `illustration` (boleh kosong string)
+
+3. CONTOH LENGKAP — 2 elemen di array "scene_pairs":
+
+   {
+     "no": 1,
+     "kalimat": "Banjir di Bekasi dan Bogor mencapai satu meter, begini cara rumah Baduy hadapi air.",
+     "klip": "01.mp4",
+     "sfx": "whoosh_heavy",
+     "motionGraphic": { "type": "statBig", "value": "1 M", "label": "BANJIR BEKASI" },
+     "illustration": "banjir"
+   },
+   {
+     "no": 4,
+     "kalimat": "Rumah panggung sulah nyanda ini ditopang batu umpak tanpa semen maupun fondasi cor.",
+     "klip": "04_pondasi_batu_umpak_sulah_nyanda.mp4",
+     "sfx": "pop",
+     "motionGraphic": { "type": "quote", "text": "TANPA SEMEN · BATU UMPAK" },
+     "illustration": "batu-umpak"
+   }
+
+4. KONSISTENSI:
+   - Pastikan field `motionGraphic` dan `illustration` ada di SEMUA 9 elemen
+     scene_pairs (tidak boleh ada yang kosong untuk `motionGraphic`; `illustration`
+     boleh kosong string "" kalau tidak cocok)
+   - Kalau format plan memakai array "scenes" (bukan hanya "scene_pairs"),
+     boleh taruh di "scenes" sebagai `motionGraphic` + `illustration` — adapter
+     akan baca dari sana juga.
